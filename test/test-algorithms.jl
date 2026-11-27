@@ -702,3 +702,30 @@ end
         @test std(total .- r.raw_erp) > 1e-3
     end
 end
+
+@testset "initial latencies are estimated on the unfiltered data" begin
+    sim_inputs = simulation_inputs()
+    sim_inputs.noise = PinkNoise(; noiselevel = 1)
+    data, evts, = simulate_default_plus_clean(sim_inputs)
+    evts_without_c = @subset(evts, :event .!= 'C')
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [-0.2, 0.4],
+        r_range = [0, 0.8],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        iteration_limit = 2,
+        save_interim_results = true,
+    )
+    _, evts_s, = UnfoldRIDE.prepare_epoch_info(reshape(data, 1, :), evts_without_c, cfg)
+    initial = UnfoldRIDE.initial_peak_estimation(reshape(data, 1, :), evts_s, cfg)
+    expected = round.(initial.latency .+ cfg.epoch_range[1] * cfg.sfreq)
+
+    # ClassicMode: the first interim result holds the initial latencies
+    r = ride_algorithm(ClassicMode, data, evts_without_c, cfg)[1]
+    @test r.interim_results[1].c_latencies == expected
+    # the latencies are centred on the nominal latency of the C component
+    @test abs(median(initial.latency) - UnfoldRIDE.c_nominal_start(cfg)) <= 0.5
+end

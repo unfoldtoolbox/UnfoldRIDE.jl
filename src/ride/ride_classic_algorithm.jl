@@ -74,7 +74,8 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
     ##
 
     ## initial C latency estimation, shared by all channels
-    c_latencies_df = initial_peak_estimation(data, evts_s, cfg)
+    # (on the unfiltered data like the original RIDE, the estimation low-passes the data on its own)
+    c_latencies_df = initial_peak_estimation(raw_data, evts_s, cfg)
     evts_c = build_c_evts_table(c_latencies_df, evts_s, cfg)
     ##
 

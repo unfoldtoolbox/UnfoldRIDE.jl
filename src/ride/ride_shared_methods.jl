@@ -31,28 +31,43 @@ function findxcorrpeak(
 end
 
 """
-    initial_peak_estimation(data_continous::Matrix{Float64}, evts::DataFrame, cfg::RideConfig)
+    findxcorrpeak(data::Array{Float64,3}, kernel::Matrix{Float64}; window = false)
 
-Multi channel version of initial_peak_estimation.
+Multichannel version of `findxcorrpeak`: The cross correlation is calculated for every
+channel and epoch and then averaged over the channels, so that one latency per epoch is
+found for all channels.
 
 # Arguments
-- `data_continous::Matrix{Float64}`: Input data in shape (channels, samples).
-- `evts::DataFrame`: Event table. S events are extracted from this table.
-- `cfg::RideConfig`: Configuration for the RIDE algorithm.
+- `data::Array{Float64,3}`: Input data in shape (channels, samples, epochs)
+- `kernel::Matrix{Float64}`: Kernel (e.g. C component) in shape (channels, samples).
+
+# Keyword arguments
+- `window::Bool = false`: Apply a Hanning window to the kernel before cross-correlation,
+    favoring central values of the kernel.
 
 # Returns
-- `latencies_df_vector::Vector{DataFrame}` : Vector of DataFrames containing the estimated latencies for every channel. Latencies are from the start of the epoch to the beginning of the c_range.
+- `xc::Vector{Vector{Float64}}` : Channel-averaged cross correlation result per epoch.
+- `maxima::Vector{Int}` : Maxima of the cross correlation per epoch.
+- `onset::Int` : Onset of the kernel.
 """
-function initial_peak_estimation(
-    data_continous::Matrix{Float64},
-    evts::DataFrame,
-    cfg::RideConfig,
+function findxcorrpeak(
+    data::Array{Float64,3},
+    kernel::Matrix{Float64};
+    window::Bool = false,
 )
-    latencies_df_vector = Vector()
-    for i = 1:size(data_continous, 1)
-        push!(latencies_df_vector, initial_peak_estimation(data_continous[i, :], evts, cfg))
+    n_channels, _, n_epochs = size(data)
+    @assert n_channels == size(kernel, 1) "data and kernel must have the same number of channels"
+    weightedkernel = window ? kernel .* hanning(size(kernel, 2))' : kernel
+    xc = Vector{Vector{Float64}}(undef, n_epochs)
+    for e = 1:n_epochs
+        xc[e] = mean(
+            xcorr(data[c, :, e], weightedkernel[c, :]; padmode = :none) for
+            c = 1:n_channels
+        )
     end
-    return latencies_df_vector
+    onset::Int = size(kernel, 2)
+    maxima::Vector{Int} = [findmax(x)[2] for x in xc] .- onset
+    return xc, maxima, onset
 end
 
 """
@@ -61,8 +76,11 @@ end
 Estimates the C latencies of every epoch using peak picking in the given cfg.c_estimation_range.
 The resulting latencies are from the start of the epoch to the beginning of the c_range.
 
+For multichannel data (channels, samples) the peak is picked on the channel average of the
+absolute values, so that one latency table is estimated for all channels.
+
 # Arguments
-- `data_continous::Array{Float64}`: Continuous data on which the peak picking is performed.
+- `data_continous::Array{Float64}`: Continuous data on which the peak picking is performed. Shape (channels, samples) or (samples,).
 - `evts::DataFrame`: Event table. S events are extracted from this table.
 - `cfg::RideConfig`: Configuration for the RIDE algorithm.
 
@@ -93,12 +111,12 @@ function initial_peak_estimation(
     # Validate range is valid and within bounds
     @assert range_end < size(data_residuals_epoched, 2) "C estimation range exceeds epoch length"
     @assert range_start >= 1 "C estimation range must start at or after the beginning of the epoch"
-    @assert cfg.tukey_window[1] > cfg.s_range[1] "C estimation window (i.e. tukey_window = $cfg.tukey_window) must be after anchor component (typically S) range" #!signbit(distance_to_s)
+    @assert cfg.tukey_window[1] > cfg.s_range[1] "C estimation window (i.e. tukey_window = $(cfg.tukey_window)) must be after anchor component (typically S) range" #!signbit(distance_to_s)
 
     for a in (1:size(data_residuals_epoched, 3))
 
-        # Find maximum absolute value in the given c_estimation range
-        maximum = findmax(abs.(data_residuals_epoched[1, range, a]))[2]
+        # Find maximum absolute value (averaged over channels) in the given c_estimation range
+        maximum = findmax(vec(mean(abs.(data_residuals_epoched[:, range, a]), dims = 1)))[2]
         # Format latency to be from epoch start to the start of the c_range window
         c_latencies[a] = maximum + range[1] - 1 + round(Int, cfg.c_range[1] * cfg.sfreq)
     end
@@ -114,31 +132,6 @@ This simplifies several of the algorithms functions without the need to create a
 """
 function c_range_adjusted(c_range::Vector{Float64})
     return [0, c_range[2] - c_range[1]]
-end
-
-"""
-    build_c_evts_table(latencies_df_vector::Vector, evts::DataFrame, cfg::RideConfig)
-
-Create C event table by copying S and adding the estimated latency.
-
-This version is used for multi channel data. It calculates the mean of all channels as the estimated latencies.
-
-# Arguments
-- `latencies_df_vector::Vector`: Vector of DataFrames containing the Latency field. Latencies from epoch start are expected.
-- `evts::DataFrame`: Event table. S events are extracted from this table.
-
-# Returns
-- `evts_c::DataFrame` : New event table containing only the C events.
-"""
-function build_c_evts_table(latencies_df_vector::Vector, evts::DataFrame, cfg::RideConfig)
-    # Calculate mean latencies across all channels
-    latencies_mean = deepcopy(latencies_df_vector[1])
-    for i in range(2, size(latencies_df_vector, 1))
-        latencies_mean.latency .+= latencies_df_vector[i].latency
-    end
-    latencies_mean.latency ./= size(latencies_df_vector, 1)
-    # Use the standard build_c_evts_table function with mean latencies
-    return build_c_evts_table(latencies_mean, evts, cfg)
 end
 
 """
@@ -296,6 +289,68 @@ end
 
 
 """
+    update_c_latencies!(latencies_df, latencies_df_prev, latencies_df_prev_prev, xcorr, maxima, onset, cfg::RideConfig)
+
+Update the C latencies from the cross correlation results and apply the enabled heuristics.
+
+The latency of every non-fixed epoch is set to the maximum of its cross correlation. Heuristic 1
+needs the two previous latency tables, heuristics 2 and 3 the previous one. They are skipped if
+the respective tables are `nothing` (first iterations).
+
+# Arguments
+- `latencies_df::DataFrame`: The current latencies DataFrame, updated in place.
+- `latencies_df_prev`, `latencies_df_prev_prev`: The latencies of the previous two iterations or `nothing`.
+- `xcorr::Vector{Vector{Float64}}`: Cross correlation results for every epoch.
+- `maxima::Vector{Int}`: Latency of the maximum of every cross correlation.
+- `onset::Int`: Onset of the kernel used in the cross correlation.
+- `cfg::RideConfig`: Configuration for the RIDE algorithm.
+"""
+function update_c_latencies!(
+    latencies_df::DataFrame,
+    latencies_df_prev,
+    latencies_df_prev_prev,
+    xcorr::Vector{Vector{Float64}},
+    maxima::Vector{Int},
+    onset::Int,
+    cfg::RideConfig,
+)
+    for (i, row) in enumerate(eachrow(latencies_df))
+        if row.fixed
+            continue
+        end
+        row.latency = maxima[i]
+    end
+
+    if cfg.heuristic1 && !isnothing(latencies_df_prev) && !isnothing(latencies_df_prev_prev)
+        heuristic1_monoton_latency_changes!(
+            latencies_df,
+            latencies_df_prev,
+            latencies_df_prev_prev,
+        )
+    end
+
+    if cfg.heuristic2 && !isnothing(latencies_df_prev)
+        heuristic2_randomize_latency_on_convex_xcorr!(
+            latencies_df,
+            latencies_df_prev,
+            xcorr,
+            cfg.heuristic2_rng,
+        )
+    end
+
+    if cfg.heuristic3 && !isnothing(latencies_df_prev)
+        heuristic3_pick_closest_xcorr_peak!(
+            latencies_df,
+            latencies_df_prev,
+            xcorr;
+            equality_threshold = cfg.heuristic3_threshhold,
+            onset = onset,
+        )
+    end
+    return nothing
+end
+
+"""
     dspfilter(signal_to_filter::AbstractVector{<:Real}, filter_at::Real, sampling_rate::Real)
 
 Filter the given signal with a lowpass filter at the given frequency and sampling rate.
@@ -324,18 +379,19 @@ function dspfilter(
 end
 
 """
-    save_interim_results!(results_vector::Vector{Vector}, evts, raw_erp::Matrix, s_erp::Matrix, r_erp::Matrix, c_erp::Matrix, c_latencies_df::Vector, cfg::RideConfig)
+    save_interim_results!(results_vector::Vector, evts, raw_erp::Matrix, s_erp::Matrix, r_erp::Matrix, c_erp::Matrix, c_latencies_df::DataFrame, cfg::RideConfig)
 
 Helper function to create a RideResults object for every channel and add it to the given results_vector.
+The C latencies are shared by all channels.
 """
 function save_interim_results!(
-    results_vector::Vector{Vector},
+    results_vector::Vector,
     evts,
     raw_erp::Matrix,
     s_erp::Matrix,
     r_erp::Matrix,
     c_erp::Matrix,
-    c_latencies_df::Vector,
+    c_latencies_df::DataFrame,
     cfg::RideConfig,
 )
     for i in axes(results_vector, 1)
@@ -345,7 +401,7 @@ function save_interim_results!(
             s_erp[i, :],
             r_erp[i, :],
             c_erp[i, :],
-            c_latencies_df[i],
+            c_latencies_df,
             cfg,
         )
         push!(results_vector[i], r)

@@ -1,4 +1,23 @@
-function unfold_pattern_matching(latencies_df, data_residuals_continous, c_erp, evts, cfg)
+"""
+    unfold_pattern_matching(data_residuals_continous, c_erp, evts, cfg)
+
+Cross correlate the C component with the (S and R free) residue of all channels.
+
+# Arguments
+- `data_residuals_continous::Matrix{Float64}`: Continuous residue of shape (channels, samples).
+- `c_erp::Matrix{Float64}`: C component of shape (channels, samples).
+- `evts`: Event table, S events are used to epoch the residue.
+- `cfg::RideConfig`: Configuration for the RIDE algorithm.
+
+# Returns
+- `xc`, `maxima`, `onset`: see [`findxcorrpeak`](@ref).
+"""
+function unfold_pattern_matching(
+    data_residuals_continous::Matrix{Float64},
+    c_erp::Matrix{Float64},
+    evts,
+    cfg,
+)
     #epoch residue
     evts_s = @subset(evts, :event .== 'S')
     data_residuals_epoched, times = Unfold.epoch(
@@ -9,37 +28,10 @@ function unfold_pattern_matching(latencies_df, data_residuals_continous, c_erp, 
     )
     n, data_residuals_epoched = Unfold.drop_missing_epochs(evts_s, data_residuals_epoched)
 
-    #TODO: Implement tukey window here
-    for e in axes(data_residuals_epoched[:, :, :], 3)
-        #TODO: Fix the error of dimension mismatch here
-        @debug "Size of epoch $e: " size(data_residuals_epoched[:, :, e])
+    data_residuals_epoched =
+        tukey_window(data_residuals_epoched, cfg.epoch_range, cfg.tukey_window, cfg)
 
-        @debug "Size of after tukey window: " size(
-            tukey_window(
-                data_residuals_epoched[:, :, e],
-                cfg.epoch_range,
-                cfg.tukey_window,
-                cfg,
-            ),
-        )
-        data_residuals_epoched[:, :, e] = tukey_window(
-            data_residuals_epoched[:, :, e],
-            cfg.epoch_range,
-            cfg.tukey_window,
-            cfg,
-        )
-    end
-
-    xc, result, onset = findxcorrpeak(data_residuals_epoched[1, :, :], c_erp)
-
-    for (i, row) in enumerate(eachrow(latencies_df))
-        if (row.fixed)
-            continue
-        end
-        row.latency = result[i]
-    end
-
-    return latencies_df, xc, onset
+    return findxcorrpeak(data_residuals_epoched, c_erp)
 end
 
 function unfold_decomposition(data, evts_with_c, cfg; fit_kwargs)

@@ -98,15 +98,8 @@ function ride_algorithm(
     ## initial pattern matching with the first calculated c_erp
     c_latencies_df_prev_prev = nothing
     c_latencies_df_prev = deepcopy(c_latencies_df)
-    for i in range(1, size(c_latencies_df, 1))
-        c_latencies_df[i], xcorr = unfold_pattern_matching(
-            c_latencies_df[i],
-            residuals_without_SR[i, :],
-            c_erp[i, :],
-            evts_s,
-            cfg,
-        )
-    end
+    xcorr, m, onset = unfold_pattern_matching(residuals_without_SR, c_erp, evts_s, cfg)
+    update_c_latencies!(c_latencies_df, nothing, nothing, xcorr, m, onset, cfg)
 
     evts_c = build_c_evts_table(c_latencies_df, evts_s, cfg)
     ##
@@ -133,49 +126,20 @@ function ride_algorithm(
         s_erp, r_erp, c_erp, residue, model = unfold_decomposition(data, evts_with_c, cfg; fit_kwargs = fit_kwargs)
         ##
 
-        ## update C latencies and apply heuristics
-        for n in axes(data, 1)
-            ## update C latencies via pattern matching
-            if cfg.filtering[1]
-                residue[n, :] = dspfilter(residue[n, :], 5, cfg.sfreq)
-            end
-            c_latencies_df[n], xcorr, onset = unfold_pattern_matching(
-                c_latencies_df[n],
-                residue[n, :],
-                c_erp[n, :],
-                evts_s,
-                cfg,
-            )
-            ##
-
-            ## heuristics
-            if cfg.heuristic1 && i > 1
-                heuristic1_monoton_latency_changes!(
-                    c_latencies_df[n],
-                    c_latencies_df_prev[n],
-                    c_latencies_df_prev_prev[n],
-                )
-            end
-
-            if cfg.heuristic2
-                heuristic2_randomize_latency_on_convex_xcorr!(
-                    c_latencies_df[n],
-                    c_latencies_df_prev[n],
-                    xcorr,
-                    cfg.heuristic2_rng,
-                )
-            end
-
-            if cfg.heuristic3
-                heuristic3_pick_closest_xcorr_peak!(
-                    c_latencies_df[n],
-                    c_latencies_df_prev[n],
-                    xcorr;
-                    equality_threshold = cfg.heuristic3_threshhold,
-                    onset = onset,
-                )
-            end
+        ## update C latencies via pattern matching and apply heuristics
+        if cfg.filtering[1]
+            residue = mapslices(x -> dspfilter(x, 5, cfg.sfreq), residue; dims = 2)
         end
+        xcorr, m, onset = unfold_pattern_matching(residue, c_erp, evts_s, cfg)
+        update_c_latencies!(
+            c_latencies_df,
+            c_latencies_df_prev,
+            c_latencies_df_prev_prev,
+            xcorr,
+            m,
+            onset,
+            cfg,
+        )
 
         c_latencies_df_prev_prev = deepcopy(c_latencies_df_prev)
         c_latencies_df_prev = deepcopy(c_latencies_df)
@@ -221,7 +185,7 @@ function ride_algorithm(
             s_erp[i, :],
             r_erp[i, :],
             c_erp[i, :],
-            c_latencies_df[i],
+            c_latencies_df,
             cfg,
         )
         r.interim_results = interim_results[i]

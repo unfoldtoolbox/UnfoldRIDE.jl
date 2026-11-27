@@ -221,3 +221,84 @@ end
     )
     @test filter_before(data, cfg_nofilter)[1] == data
 end
+
+
+@testset "multichannel latency estimation" begin
+    kernel = hanning(20)
+    # two epochs with the pattern at different latencies, the second channel has a 2x amplitude
+    function make_epoch(latency)
+        x = zeros(100)
+        x[(latency+1):(latency+20)] = hanning(20)
+        return x
+    end
+    d = zeros(2, 100, 2)
+    for (e, latency) in enumerate([30, 60])
+        d[1, :, e] = make_epoch(latency)
+        d[2, :, e] = 2 .* make_epoch(latency)
+    end
+    kernel_two_channels = vcat(kernel', 2 .* kernel')
+
+    xc, m, onset = findxcorrpeak(d, kernel_two_channels)
+    @test m == [30, 60]
+    @test onset == 20
+    @test length(xc) == 2
+
+    # one channel gives the same result as the single channel method
+    xc1, m1, onset1 = findxcorrpeak(d[1:1, :, :], kernel_two_channels[1:1, :])
+    xc_single, m_single, onset_single = findxcorrpeak(d[1, :, :], kernel)
+    @test xc1 == xc_single
+    @test m1 == m_single
+
+    # the channels are averaged: a noisy channel does not change a clear peak in the other channel
+    d_noisy = copy(d)
+    d_noisy[2, :, :] .= 0
+    @test findxcorrpeak(d_noisy, kernel_two_channels)[2] == [30, 60]
+end
+
+@testset "initial_peak_estimation multichannel" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 1.2],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    # three trials, a peak at a different latency in each
+    data = zeros(2, 1500)
+    evts = DataFrame(event = 'S', latency = [300, 800, 1200])
+    for (i, peak) in enumerate([60, 90, 120])
+        data[1, evts.latency[i] - 30 + peak] = 1.0
+        data[2, evts.latency[i] - 30 + peak] = -2.0
+    end
+
+    df = initial_peak_estimation(data, evts, cfg)
+    @test df isa DataFrame
+    @test size(df, 1) == 3
+    @test df.fixed == [false, false, false]
+    # both channels have the same peak positions, so the latencies equal the single channel ones
+    @test df.latency == initial_peak_estimation(data[1, :], evts, cfg).latency
+    # latencies of consecutive trials differ by the peak shifts
+    @test diff(df.latency) == [30, 30]
+end
+
+@testset "update_c_latencies!" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        heuristic1 = false,
+        heuristic2 = false,
+        heuristic3 = false,
+    )
+    xc = [hanning(50), hanning(50)]
+    latencies_df = DataFrame(latency = [10, 10], fixed = [false, true])
+    # fixed latencies are not updated, all others are set to the maximum of the xcorr
+    update_c_latencies!(latencies_df, nothing, nothing, xc, [25, 25], 0, cfg)
+    @test latencies_df.latency == [25, 10]
+end

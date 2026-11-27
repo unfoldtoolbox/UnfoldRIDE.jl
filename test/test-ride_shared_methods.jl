@@ -824,3 +824,17 @@ end
     @test latencies_df.latency == first_update.latency
     @test all(latencies_df.fixed)
 end
+
+@testset "lowpass_filter is a sharp frequency domain filter" begin
+    sfreq = 500
+    t = (0:399) ./ sfreq
+    passed = sin.(2π .* 3 .* t)
+    removed = sin.(2π .* 8 .* t)
+    y = lowpass_filter(passed .+ removed, 4, sfreq)
+    @test length(y) == 400
+    # in the interior the 3 Hz oscillation is kept and the 8 Hz oscillation is removed
+    @test std(y[100:300] .- passed[100:300]) < 0.05
+    # the mean (offset) is kept
+    @test lowpass_filter(fill(2.0, 100), 4, sfreq) ≈ fill(2.0, 100)
+    @test_throws AssertionError lowpass_filter(randn(10), 300, sfreq)
+end

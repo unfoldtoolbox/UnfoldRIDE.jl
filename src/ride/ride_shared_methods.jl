@@ -174,15 +174,27 @@ function c_nominal_start(cfg::RideConfig)
 end
 
 """
-    lowpass_filter(x::AbstractVector{<:Real}, cutoff::Real, sfreq::Real; order::Int = 4)
+    lowpass_filter(x::AbstractVector{<:Real}, cutoff::Real, sfreq::Real; padding::Int = 10)
 
-Zero-phase low-pass filter: A Butterworth filter that is applied forwards and backwards (`DSP.filtfilt`).
-In contrast to the long FIR filter of [`dspfilter`](@ref) it is also suited for short signals like single epochs.
+Zero-phase low-pass filter in the frequency domain: The signal is zero padded to `padding` times its length (for a finer
+frequency resolution), all frequencies above `cutoff` (Hz) are removed and the original length is cut out again. The
+sharp cutoff keeps the peaks of the (4 Hz) low-passed epochs and cross-correlation curves at the positions the original
+RIDE finds them; in contrast to the long FIR filter of [`dspfilter`](@ref) it is suited for short signals like single epochs.
 """
-function lowpass_filter(x::AbstractVector{<:Real}, cutoff::Real, sfreq::Real; order::Int = 4)
+function lowpass_filter(
+    x::AbstractVector{<:Real},
+    cutoff::Real,
+    sfreq::Real;
+    padding::Int = 10,
+)
     @assert cutoff * 2 < sfreq "Filter frequency must be less than half the sampling rate"
-    f = digitalfilter(Lowpass(cutoff / (sfreq / 2)), Butterworth(order))
-    return filtfilt(f, x)
+    n = length(x)
+    n_fft = padding * n
+    offset = mean(x)
+    spectrum = rfft(vcat(x .- offset, zeros(n_fft - n)))
+    last_bin = floor(Int, cutoff * n_fft / sfreq) # bin k (0-based) is at k * sfreq / n_fft Hz
+    spectrum[(last_bin+2):end] .= 0
+    return irfft(spectrum, n_fft)[1:n] .+ offset
 end
 
 """

@@ -35,7 +35,6 @@ function ride_algorithm(
     # This is the original RIDE default, but can be disabled by the user if desired. According to Ouyang the filter is a bit arbitrary, but is used to reduce high frequency noise in the data before running the RIDE algorithm. We kept it here for consistency with the original RIDE implementation.
     # During the last iteration the original data is used.
     data, raw_data = filter_before(data, cfg)
-    data = reshape(data, (1, :))
 
     data_epoched, evts_s, evts_r, evts, number_epochs = prepare_epoch_info(data, evts, cfg)
     raw_erp = mean(data_epoched, dims = 3)[:, :, 1]
@@ -200,7 +199,6 @@ function ride_algorithm(
 
     # Do a last model fit with the final C latencies to get the final S, R and C ERPs; this one should always be done without the robust solver
     evts_with_c = sort(vcat(evts, evts_c), [:latency])
-    raw_data = reshape(raw_data, (1, :))
     fit_keys = (
         :fit,
         :contrasts,

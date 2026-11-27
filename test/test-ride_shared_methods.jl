@@ -185,3 +185,39 @@ end
     @test size(evts_trimmed, 1) == 2
 end
 
+@testset "filter_before" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    rng = MersenneTwister(1)
+    data = randn(rng, 3, 500)
+
+    filtered, original = filter_before(data, cfg)
+    @test size(filtered) == size(data)
+    @test original == data
+    # every channel is filtered on its own
+    for c = 1:3
+        @test filtered[c, :] ≈ dspfilter(data[c, :], 20, cfg.sfreq)
+    end
+    # vector input is still supported
+    @test filter_before(data[1, :], cfg)[1] ≈ filtered[1, :]
+
+    # no filtering if disabled
+    cfg_nofilter = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        filtering = (true, false),
+    )
+    @test filter_before(data, cfg_nofilter)[1] == data
+end

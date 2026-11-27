@@ -274,3 +274,29 @@ end
         @test results.c_latencies == results_kw.c_latencies
     end
 end
+
+@testset "unfold-ride multichannel" begin
+    sim_inputs = simulation_inputs()
+    sim_inputs.noise = PinkNoise(; noiselevel = 1)
+    data, evts, = simulate_default_plus_clean(sim_inputs)
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [-0.2, 0.4],
+        r_range = [0, 0.8],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        iteration_limit = 2,
+    )
+    evts_without_c = @subset(evts, :event .!= 'C')
+
+    # two channels, the second one has a different amplitude and an offset
+    data_two_channels = vcat(reshape(data, 1, :), reshape(3 .* data .+ 2, 1, :))
+    results, _, _ = ride_algorithm(UnfoldMode, data_two_channels, evts_without_c, cfg)
+    @test length(results) == 2
+    @test length(results[1].raw_erp) == length(results[2].raw_erp)
+    # channels are not merged: the second channel is a scaled copy of the first one
+    @test cor(results[1].raw_erp, results[2].raw_erp) > 0.99
+    @test results[1].c_erp != results[2].c_erp
+end

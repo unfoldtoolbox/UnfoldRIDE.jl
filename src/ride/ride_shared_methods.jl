@@ -296,14 +296,14 @@ end
 
 
 """
-    dspfilter(signal_to_filter::Vector{Float64}, filter_at::Int64, sampling_rate::Int64)
+    dspfilter(signal_to_filter::AbstractVector{<:Real}, filter_at::Real, sampling_rate::Real)
 
 Filter the given signal with a lowpass filter at the given frequency and sampling rate.
 """
 function dspfilter(
-    signal_to_filter::Vector{Float64},
-    filter_at::Int64,
-    sampling_rate::Int64,
+    signal_to_filter::AbstractVector{<:Real},
+    filter_at::Real,
+    sampling_rate::Real,
 )
     @assert filter_at * 2 < sampling_rate "Filter frequency must be less than half the sampling rate"
     p = round(
@@ -551,9 +551,10 @@ end
     filter_before(data, cfg::RideConfig)
 
 Apply a 20Hz low-pass filter to the data before the iterative decomposition.
+Every channel (row of a matrix) is filtered separately.
 
 # Arguments
-- data: The input data
+- data: The input data, a vector or a matrix of shape (channels, samples)
 - cfg: The RIDE configuration
 
 # Returns
@@ -561,7 +562,11 @@ Apply a 20Hz low-pass filter to the data before the iterative decomposition.
 """
 function filter_before(data, cfg::RideConfig)
     if cfg.filtering[2]
-        filtered = dspfilter(vec(data), 20, cfg.sfreq)
+        filtered = mapslices(
+            x -> dspfilter(x, 20, cfg.sfreq),
+            data;
+            dims = ndims(data),
+        )
     else
         filtered = deepcopy(data)
     end

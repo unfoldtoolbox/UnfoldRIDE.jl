@@ -773,7 +773,7 @@ end
     stimulus_locked_component(data_length, evts_component, erp, range, evts_s, cfg::RideConfig)
 
 The stimulus-locked average of a component: The component `erp` is placed in an empty continuous signal at the events
-`evts_component` (at `range[1]` relative to every event, like [`subtract_to_data`](@ref) does), then the signal is epoched
+`evts_component` (at `range[1]` relative to every event, like `subtract_to_data` does), then the signal is epoched
 around the S events and averaged over the epochs.
 
 # Returns

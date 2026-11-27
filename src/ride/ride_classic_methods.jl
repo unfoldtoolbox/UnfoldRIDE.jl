@@ -37,13 +37,17 @@ end
 
 
 """
-    classic_decomposition(data, evts_s, evts_r, evts_c, cfg; iterations = 25, average = median, start = nothing)
+    classic_decomposition(data, evts_s, evts_r, evts_c, cfg; iterations = cfg.inner_iteration_limit, average = median, start = nothing)
 
 Decompose the data of a single channel into the S, R and C component by alternately estimating
 each component from the data minus the other two.
 
 The estimation starts from zero components (as the original RIDE does in every outer iteration), so the result
-only depends on the C latencies and not on the components of the previous iteration.
+only depends on the C latencies and not on the components of the previous iteration. A component is
+not updated anymore as soon as it converged: The changes of a component between iterations are tracked and the
+component has converged if the decrease of the change from one iteration to the next is smaller
+than `cfg.inner_convergence` times the decrease between the first two changes (or if the change stays the same).
+The decomposition ends when all components converged or after `iterations` iterations.
 
 # Arguments
 - `data::Matrix`: Continuous data of shape (1, samples).
@@ -51,12 +55,13 @@ only depends on the C latencies and not on the components of the previous iterat
 - `cfg::RideConfig`: Configuration for the RIDE algorithm.
 
 # Keyword arguments
-- `iterations::Int = 25`: Number of alternating estimation rounds.
+- `iterations::Int = cfg.inner_iteration_limit`: Maximum number of alternating estimation rounds.
 - `average = median`: Function (`median` or `mean`) used to combine the epochs of a component, called with `dims = 3`.
 - `start = nothing`: Tuple `(s_erp, r_erp)` of components to start from instead of zeros.
 
 # Returns
 - `s_erp`, `r_erp`, `c_erp`: The components, shape (1, samples, 1).
+- `iterations::Int`: The number of iterations that were run.
 """
 function classic_decomposition(
     data,
@@ -64,7 +69,7 @@ function classic_decomposition(
     evts_r,
     evts_c,
     cfg::RideConfig;
-    iterations::Int = 25,
+    iterations::Int = cfg.inner_iteration_limit,
     average = median,
     start = nothing,
 )
@@ -76,34 +81,43 @@ function classic_decomposition(
     else
         s_erp, r_erp = start
     end
-    for _ = 1:iterations
-        #calculate erp of C by subtracting S and R from the data
-        data_subtracted_s_and_r = subtract_to_data_epoched(
-            data,
-            evts_c,
-            c_range_adj,
-            [(evts_s, s_erp, cfg.s_range), (evts_r, r_erp, cfg.r_range)],
-            cfg.sfreq,
-        )
-        c_erp = average(data_subtracted_s_and_r, dims = 3)
-        #calculate erp of S
-        data_subtracted_c_and_r = subtract_to_data_epoched(
-            data,
-            evts_s,
-            cfg.s_range,
-            [(evts_c, c_erp, c_range_adj), (evts_r, r_erp, cfg.r_range)],
-            cfg.sfreq,
-        )
-        s_erp = average(data_subtracted_c_and_r, dims = 3)
-        #calculate erp of R
-        data_subtracted_s_and_c = subtract_to_data_epoched(
-            data,
-            evts_r,
-            cfg.r_range,
-            [(evts_s, s_erp, cfg.s_range), (evts_c, c_erp, c_range_adj)],
-            cfg.sfreq,
-        )
-        r_erp = average(data_subtracted_s_and_c, dims = 3)
+
+    # the components are estimated in the order C, S, R
+    events = [evts_c, evts_s, evts_r]
+    ranges = [c_range_adj, cfg.s_range, cfg.r_range]
+    erps = [c_erp, s_erp, r_erp]
+    previous = deepcopy(erps)
+    changes = [Float64[] for _ = 1:3]
+    converged = falses(3)
+    n_iterations = 0
+    for iteration = 1:iterations
+        n_iterations = iteration
+        if iteration > 2
+            # track the convergence of every component
+            for k = 1:3
+                push!(changes[k], sum(abs, erps[k] .- previous[k]))
+                n = length(changes[k])
+                if n > 1 && (
+                    changes[k][n-1] - changes[k][n] <
+                    cfg.inner_convergence * (changes[k][1] - changes[k][2]) ||
+                    changes[k][n-1] == changes[k][n]
+                )
+                    converged[k] = true
+                end
+            end
+        end
+        previous = deepcopy(erps)
+
+        for k = 1:3
+            converged[k] && continue
+            # estimate component k from the data minus the other two
+            others = [(events[j], erps[j], ranges[j]) for j = 1:3 if j != k]
+            data_subtracted =
+                subtract_to_data_epoched(data, events[k], ranges[k], others, cfg.sfreq)
+            erps[k] = average(data_subtracted, dims = 3)
+        end
+        all(converged) && break
     end
-    return s_erp, r_erp, c_erp
+    c_erp, s_erp, r_erp = erps
+    return s_erp, r_erp, c_erp, n_iterations
 end

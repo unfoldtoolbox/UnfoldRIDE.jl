@@ -419,3 +419,52 @@ end
     @test cor(vec(c_erp3), c_shape) > 0.95
 end
 
+
+@testset "classic decomposition convergence" begin
+    ride_cfg(; kwargs...) = RideConfig(;
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        kwargs...,
+    )
+    data, evts_s, evts_r, evts_c, (s_shape, r_shape, c_shape) = synthetic_ride_data()
+
+    cfg = ride_cfg()
+    @test cfg.inner_iteration_limit == 100
+    @test cfg.inner_convergence == 0.01
+    s_erp, r_erp, c_erp, n = UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
+    # the components converge long before the limit
+    @test 3 <= n < 100
+    @test cor(vec(c_erp), c_shape) > 0.95
+
+    # the limit of iterations is respected
+    n_limited = UnfoldRIDE.classic_decomposition(
+        data,
+        evts_s,
+        evts_r,
+        evts_c,
+        ride_cfg(inner_iteration_limit = 2),
+    )[4]
+    @test n_limited == 2
+
+    # a looser convergence criterion stops earlier (or at the same time)
+    n_loose = UnfoldRIDE.classic_decomposition(
+        data,
+        evts_s,
+        evts_r,
+        evts_c,
+        ride_cfg(inner_convergence = 10.0),
+    )[4]
+    @test n_loose <= n
+
+    # an explicit number of iterations is a limit, too
+    n_explicit =
+        UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg; iterations = 1)[4]
+    @test n_explicit == 1
+    @test_throws AssertionError ride_cfg(inner_iteration_limit = 0)
+end
+

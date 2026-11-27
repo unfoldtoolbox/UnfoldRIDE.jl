@@ -217,6 +217,60 @@ include("../src/ride/ride_shared_methods.jl")
     end
 
 
+    ## test heuristic4
+    @testset "heuristic4" begin
+        latencies_df = DataFrame(
+            latency = [20, 30, 40, 50],
+            fixed = [false, false, false, true],
+            correlation = [0.5, 0.5, -Inf, 0.9],
+        )
+        latencies_df_old = DataFrame(
+            latency = [10, 10, 10, 10],
+            fixed = [false, false, false, true],
+            correlation = [0.5, 0.5, -Inf, 0.9],
+        )
+        correlations = [0.6, 0.4, 0.1, 0.0]
+
+        heuristic4_require_improved_correlation!(
+            latencies_df,
+            latencies_df_old,
+            correlations,
+        )
+        # improved: accepted; not improved: previous latency; first value: always accepted; fixed: untouched
+        @test latencies_df.latency == [20, 10, 40, 50]
+        @test latencies_df.correlation == [0.6, 0.5, 0.1, 0.9]
+        @test latencies_df.fixed == [false, false, false, true]
+    end
+
+    @testset "update_c_latencies! with heuristic4" begin
+        cfg = RideConfig(
+            sfreq = 100,
+            s_range = [0, 0.4],
+            r_range = [0, 0.4],
+            c_range = [-0.2, 0.2],
+            c_estimation_range = [0.2, 0.9],
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+            heuristic1 = false,
+            heuristic2 = false,
+            heuristic3 = false,
+        )
+        # the cross correlation values of the first epoch get better, of the second one worse
+        xc_first = [vcat(zeros(24), 0.5, zeros(25)), vcat(zeros(24), 0.5, zeros(25))]
+        xc_second = [vcat(zeros(34), 0.8, zeros(15)), vcat(zeros(44), 0.3, zeros(5))]
+        latencies_df = DataFrame(latency = [10, 10], fixed = false, correlation = -Inf)
+
+        update_c_latencies!(latencies_df, nothing, nothing, xc_first, [25, 25], 0, cfg)
+        @test latencies_df.correlation == [0.5, 0.5]
+        @test diff(latencies_df.latency) == [0]
+        prev = deepcopy(latencies_df)
+
+        update_c_latencies!(latencies_df, prev, nothing, xc_second, [35, 45], 0, cfg)
+        @test latencies_df.correlation == [0.8, 0.5]
+        # the first latency moved (improved correlation), the second one was rejected and kept its latency
+        @test diff(latencies_df.latency) == [5]
+    end
+
     #test dspfilter
     @testset "dspfilter" begin
         xcorr_max = []

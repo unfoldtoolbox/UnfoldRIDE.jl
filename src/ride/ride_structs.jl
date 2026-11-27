@@ -33,6 +33,8 @@ competing peaks in the xcorrelation results. The peak closest to the previous la
 - `heuristic3_threshhold::Float64 = 0.0`: The threshold used for heuristic 3. If the peak is
 below this threshold * the maximum peak, it is not considered a competing peak. With the default 0 all peaks
 compete and the peak nearest to the previous latency is used, like in the original RIDE (before: 0.9).
+- `heuristic4::Bool = true`: A flag to enable/disable heuristic 4. This heuristic only accepts a new latency of a
+trial if its cross-correlation value is higher than in all earlier iterations (the latency stays unchanged otherwise).
 - `filtering::Tuple{Bool, Bool} = (true, true)`: A flag to enable/disable low-pass filtering of the data and of the C template (and of the cross-correlation curve) at `xcorr_lowpass` Hz (4 Hz by default) before/during the cross correlation (`filtering[1]`) and at 20Hz before decomposition iteration (`filtering[2]`). 
 Both are set to true by default, since these are the original RIDE defaults.
 - `initial_latency_method::Symbol = :woody`: How the initial C latencies are estimated: `:woody` (as in the original
@@ -82,6 +84,7 @@ cfg = RideConfig(
     heuristic2_rng = MersenneTwister(1234)
     heuristic3::Bool = true
     heuristic3_threshhold::Float64 = 0.0
+    heuristic4::Bool = true
     filtering::Tuple{Bool,Bool} = (true, true)
     initial_latency_method::Symbol = :woody
     xcorr_lowpass::Float64 = 4.0

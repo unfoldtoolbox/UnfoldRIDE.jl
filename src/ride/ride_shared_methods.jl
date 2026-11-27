@@ -119,7 +119,7 @@ For multichannel data (channels, samples) one latency table is estimated for all
 - `cfg::RideConfig`: Configuration for the RIDE algorithm.
 
 # Returns
-- `latencies_df::DataFrame` : DataFrame containing the estimated latencies for every epoch and a fixed=false column. Latencies are from the start of the epoch to the beginning of the c_range.
+- `latencies_df::DataFrame` : DataFrame containing the estimated latencies for every epoch, a fixed=false column and the (so far) best cross-correlation value of every epoch (`correlation`, -Inf for now). Latencies are from the start of the epoch to the beginning of the c_range.
 """
 function initial_peak_estimation(
     data_continous::Array{Float64},
@@ -157,7 +157,7 @@ function initial_peak_estimation(
         # Format latency to be from epoch start to the start of the c_range window
         c_latencies[a] = range_start - 1 + maximum - 1 + round(Int, cfg.c_range[1] * cfg.sfreq)
     end
-    latencies_df = DataFrame(latency = c_latencies, fixed = false)
+    latencies_df = DataFrame(latency = c_latencies, fixed = false, correlation = -Inf)
     return latencies_df
 end
 
@@ -274,7 +274,11 @@ function woody_latency_estimation(data_epoched::Array{Float64,3}, cfg::RideConfi
     zero_lag = max_lag + 1
     nominal = c_nominal_start(cfg)
     onset = zero_lag - nominal
-    latencies_df = DataFrame(latency = [findmax(c)[2] - onset for c in curves], fixed = false)
+    latencies_df = DataFrame(
+        latency = [findmax(c)[2] - onset for c in curves],
+        fixed = false,
+        correlation = -Inf,
+    )
     latencies_df_nominal = DataFrame(latency = fill(nominal, n_trials), fixed = false)
     heuristic3_pick_closest_xcorr_peak!(
         latencies_df,
@@ -494,7 +498,8 @@ Update the C latencies from the cross correlation results and apply the enabled 
 
 The latency of every non-fixed epoch is set to the maximum of its cross correlation. Heuristic 3 then
 selects the peak closest to the previous latency and heuristic 2 randomizes latencies without a peak. The
-latencies are centred and heuristic 1 checks the evolution of the latency. Heuristic 1 needs the two previous
+latencies are centred and heuristic 1 checks the evolution of the latency. Heuristic 4 finally only accepts latencies
+with an improved cross-correlation value. Heuristic 1 needs the two previous
 latency tables, heuristics 2 and 3 the previous one. They are skipped if the respective tables are `nothing`
 (first iterations). Finally the latencies are centred on the nominal
 latency, see [`center_latencies!`](@ref).
@@ -544,6 +549,12 @@ function update_c_latencies!(
         )
     end
 
+    # cross-correlation value at the new latencies
+    correlations = [
+        row.fixed ? -Inf : xcorr[i][row.latency+onset] for
+        (i, row) in enumerate(eachrow(latencies_df))
+    ]
+
     # the new latencies are relative to the median, then heuristic 1 checks the latency evolution
     center_latencies!(latencies_df, cfg)
 
@@ -555,8 +566,47 @@ function update_c_latencies!(
         )
     end
 
+    if cfg.heuristic4 && hasproperty(latencies_df, :correlation)
+        # without a previous table all latencies are accepted (no correlation was recorded yet)
+        latencies_df_old = isnothing(latencies_df_prev) ? deepcopy(latencies_df) : latencies_df_prev
+        heuristic4_require_improved_correlation!(latencies_df, latencies_df_old, correlations)
+    end
+
     center_latencies!(latencies_df, cfg)
     return nothing
+end
+
+"""
+    heuristic4_require_improved_correlation!(latencies_df::DataFrame, latencies_df_old::DataFrame, correlations::Vector{Float64})
+
+Only accept a new latency if its cross-correlation value is higher than the values of all earlier iterations;
+otherwise the previous latency is kept (but not fixed). Like the original RIDE this prevents a latency from
+moving to a worse match.
+
+# Arguments
+- `latencies_df::DataFrame`: The current latencies DataFrame. Its `correlation` column holds the best cross-correlation
+    value of every epoch so far (updated in place).
+- `latencies_df_old::DataFrame`: The previous latencies DataFrame, the latencies that are restored if the new one is rejected.
+- `correlations::Vector{Float64}`: The cross-correlation value of the new latency of every epoch.
+"""
+function heuristic4_require_improved_correlation!(
+    latencies_df::DataFrame,
+    latencies_df_old::DataFrame,
+    correlations::Vector{Float64},
+)
+    @assert size(latencies_df, 1) == size(correlations, 1) "latencies_df and correlations must have the same size"
+    @assert size(latencies_df, 1) == size(latencies_df_old, 1) "latencies_df and latencies_df_old must have the same size"
+    for (i, row) in enumerate(eachrow(latencies_df))
+        if row.fixed
+            continue
+        end
+        if correlations[i] > row.correlation
+            row.correlation = correlations[i]
+        else
+            row.latency = latencies_df_old.latency[i]
+            @debug "heuristic4 rejected the new latency of epoch $i (correlation did not improve)"
+        end
+    end
 end
 
 """

@@ -482,32 +482,37 @@ end
 Helper to consolidate epoch preparation logic shared by both Classic and Unfold modes.
 Performs epoching, drop missing epochs, and trims events to match number of epochs.
 
+Epochs that are not fully covered by the data (e.g. close to the start or end of the recording)
+are dropped together with their S and R events. S and R events are expected to come in pairs.
+
 Returns a tuple `(data_epoched, evts_s, evts_r, evts_trimmed, number_epochs)` where
 - `data_epoched` is the epoched data (channels, samples, epochs),
-- `evts_s` and `evts_r` are the S/R event tables trimmed to the number of epochs,
-- `evts_trimmed` is the original `evts` trimmed to match epochs,
+- `evts_s` and `evts_r` are the S/R event tables of the remaining epochs,
+- `evts_trimmed` is the original `evts` reduced to the S and R events of the remaining epochs,
 - `number_epochs` is the number of valid epochs.
 """
 function prepare_epoch_info(data::Array{Float64,2}, evts::DataFrame, cfg::RideConfig)
     evts_s = @subset(evts, :event .== 'S')
     evts_r = @subset(evts, :event .== 'R')
-    evts_temp = deepcopy(evts)
-    
+    @assert size(evts_s, 1) == size(evts_r, 1) "Expected as many S ($(size(evts_s, 1))) as R ($(size(evts_r, 1))) events"
+
     data_epoched, _times =
         Unfold.epoch(data = data, tbl = evts_s, τ = cfg.epoch_range, sfreq = cfg.sfreq)
-    _n, data_epoched = Unfold.drop_missing_epochs(evts_s, data_epoched)
+    evts_s_valid, data_epoched = Unfold.drop_missing_epochs(evts_s, data_epoched)
     number_epochs = size(data_epoched, 3)
 
-    evts_s = evts_s[1:number_epochs, :]
-    evts_r = evts_r[1:number_epochs, :]
-
-    # trim original evts to match expected number of rows (S+R per epoch)
-    while size(evts_temp, 1) > number_epochs * 2
-        #deleteat!(evts_temp, size(evts_temp, 1))
+    if number_epochs == size(evts_s, 1)
+        return data_epoched, evts_s, evts_r, evts, number_epochs
     end
-    @assert size(evts, 1) == number_epochs * 2 "Size of evts is $(size(evts,1)) but should be $(number_epochs*2)"
 
-    return data_epoched, evts_s, evts_r, evts, number_epochs
+    # drop the S and R events of the incomplete epochs
+    @debug "Dropped $(size(evts_s, 1) - number_epochs) incomplete epochs"
+    kept = in.(evts_s.latency, Ref(Set(evts_s_valid.latency)))
+    evts_s = evts_s[kept, :]
+    evts_r = evts_r[kept, :]
+    evts_trimmed = sort(vcat(evts_s, evts_r), [:latency])
+
+    return data_epoched, evts_s, evts_r, evts_trimmed, number_epochs
 end
 
 """

@@ -137,3 +137,51 @@ include("../src/ride/ride_shared_methods.jl")
         @test !(0 in (xcorr_max_noisy .< xcorr_max))
     end
 end
+
+@testset "prepare_epoch_info" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    data = reshape(collect(1.0:1000.0), (1, :))
+
+    # all epochs fully covered: nothing is dropped
+    evts = DataFrame(
+        event = ['S', 'R', 'S', 'R'],
+        latency = [100, 150, 400, 480],
+    )
+    data_epoched, evts_s, evts_r, evts_trimmed, n = prepare_epoch_info(data, evts, cfg)
+    @test n == 2
+    @test size(data_epoched) == (1, 191, 2)
+    @test evts_trimmed == evts
+
+    # the last S event is too close to the end of the data: the epoch (and its S and R
+    # events) is dropped instead of looping forever
+    evts = DataFrame(
+        event = ['S', 'R', 'S', 'R', 'S', 'R'],
+        latency = [100, 150, 400, 480, 950, 990],
+    )
+    data_epoched, evts_s, evts_r, evts_trimmed, n = prepare_epoch_info(data, evts, cfg)
+    @test n == 2
+    @test size(data_epoched, 3) == 2
+    @test evts_s.latency == [100, 400]
+    @test evts_r.latency == [150, 480]
+    @test evts_trimmed.latency == [100, 150, 400, 480]
+
+    # also works if the incomplete epoch is not the last one
+    evts = DataFrame(
+        event = ['S', 'R', 'S', 'R'],
+        latency = [10, 60, 400, 480],
+    )
+    _, evts_s, evts_r, evts_trimmed, n = prepare_epoch_info(data, evts, cfg)
+    @test n == 1
+    @test evts_s.latency == [400]
+    @test evts_r.latency == [480]
+    @test size(evts_trimmed, 1) == 2
+end
+

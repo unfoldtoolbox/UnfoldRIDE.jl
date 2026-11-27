@@ -73,14 +73,18 @@ end
 """
     initial_peak_estimation(data_continous::Array{Float64}, evts::DataFrame, cfg::RideConfig)
 
-Estimates the C latencies of every epoch using peak picking in the given cfg.c_estimation_range.
+Estimate the initial C latencies of every epoch in the given `cfg.c_estimation_range`, using the method
+given by `cfg.initial_latency_method`:
+
+- `:woody` (default, as in the original RIDE): see [`woody_latency_estimation`](@ref).
+- `:peak`: the C latency is the maximum absolute value in the range (averaged over channels).
+
 The resulting latencies are from the start of the epoch to the beginning of the c_range.
 
-For multichannel data (channels, samples) the peak is picked on the channel average of the
-absolute values, so that one latency table is estimated for all channels.
+For multichannel data (channels, samples) one latency table is estimated for all channels.
 
 # Arguments
-- `data_continous::Array{Float64}`: Continuous data on which the peak picking is performed. Shape (channels, samples) or (samples,).
+- `data_continous::Array{Float64}`: Continuous data on which the estimation is performed. Shape (channels, samples) or (samples,).
 - `evts::DataFrame`: Event table. S events are extracted from this table.
 - `cfg::RideConfig`: Configuration for the RIDE algorithm.
 
@@ -93,35 +97,172 @@ function initial_peak_estimation(
     cfg::RideConfig,
 )
     evts_s = @subset(evts, :event .== 'S')
-    data_residuals_epoched, times = Unfold.epoch(
+    data_epoched, times = Unfold.epoch(
         data = data_continous,
         tbl = evts_s,
         τ = cfg.epoch_range,
         sfreq = cfg.sfreq,
     )
-    n, data_residuals_epoched = Unfold.drop_missing_epochs(evts_s, data_residuals_epoched)
-    c_latencies = Vector{Float64}(undef, size(data_residuals_epoched, 3))
+    n, data_epoched = Unfold.drop_missing_epochs(evts_s, data_epoched)
 
-    # Peak estimation for initial C latencies for every epoch
-    #distance_to_s = cfg.tukey_window[1] - cfg.s_range[1]
-    range_start = round(Int, (cfg.c_estimation_range[1] - cfg.epoch_range[1]) * cfg.sfreq)
-    range_end = round(Int, (cfg.c_estimation_range[2] - cfg.epoch_range[1]) * cfg.sfreq)
+    # index (1-based) of the first and last sample of the estimation range in the epoch
+    range_start = round(Int, (cfg.c_estimation_range[1] - cfg.epoch_range[1]) * cfg.sfreq) + 1
+    range_end = round(Int, (cfg.c_estimation_range[2] - cfg.epoch_range[1]) * cfg.sfreq) + 1
     range = range_start:range_end
 
     # Validate range is valid and within bounds
-    @assert range_end < size(data_residuals_epoched, 2) "C estimation range exceeds epoch length"
+    @assert range_end <= size(data_epoched, 2) "C estimation range exceeds epoch length"
     @assert range_start >= 1 "C estimation range must start at or after the beginning of the epoch"
     @assert cfg.tukey_window[1] > cfg.s_range[1] "C estimation window (i.e. tukey_window = $(cfg.tukey_window)) must be after anchor component (typically S) range" #!signbit(distance_to_s)
 
-    for a in (1:size(data_residuals_epoched, 3))
+    if cfg.initial_latency_method == :woody
+        return woody_latency_estimation(data_epoched, cfg)
+    end
 
+    # Peak estimation for initial C latencies for every epoch
+    c_latencies = Vector{Int}(undef, size(data_epoched, 3))
+    for a in (1:size(data_epoched, 3))
         # Find maximum absolute value (averaged over channels) in the given c_estimation range
-        maximum = findmax(vec(mean(abs.(data_residuals_epoched[:, range, a]), dims = 1)))[2]
+        maximum = findmax(vec(mean(abs.(data_epoched[:, range, a]), dims = 1)))[2]
         # Format latency to be from epoch start to the start of the c_range window
-        c_latencies[a] = maximum + range[1] - 1 + round(Int, cfg.c_range[1] * cfg.sfreq)
+        c_latencies[a] = range_start - 1 + maximum - 1 + round(Int, cfg.c_range[1] * cfg.sfreq)
     end
     latencies_df = DataFrame(latency = c_latencies, fixed = false)
     return latencies_df
+end
+
+"""
+    c_nominal_start(cfg::RideConfig)
+
+The latency (samples from the epoch start to the beginning of the `c_range`) of a C component whose onset
+is in the centre of `cfg.c_estimation_range`. This is the reference position of the C component: the
+latencies estimated by the Woody-style method are centred on it.
+"""
+function c_nominal_start(cfg::RideConfig)
+    centre = (cfg.c_estimation_range[1] + cfg.c_estimation_range[2]) / 2
+    return round(Int, (centre - cfg.epoch_range[1] + cfg.c_range[1]) * cfg.sfreq)
+end
+
+"""
+    lowpass_filter(x::AbstractVector{<:Real}, cutoff::Real, sfreq::Real; order::Int = 4)
+
+Zero-phase low-pass filter: A Butterworth filter that is applied forwards and backwards (`DSP.filtfilt`).
+In contrast to the long FIR filter of [`dspfilter`](@ref) it is also suited for short signals like single epochs.
+"""
+function lowpass_filter(x::AbstractVector{<:Real}, cutoff::Real, sfreq::Real; order::Int = 4)
+    @assert cutoff * 2 < sfreq "Filter frequency must be less than half the sampling rate"
+    f = digitalfilter(Lowpass(cutoff / (sfreq / 2)), Butterworth(order))
+    return filtfilt(f, x)
+end
+
+"""
+    detrend_linear(x::AbstractVector{<:Real}, edge_fraction::Real; window = 1:length(x))
+
+Remove a linear trend from `x`. The trend is estimated from the mean of the first and the last
+`edge_fraction` of `window` (a range of indices of `x`) and removed from the whole signal, then the mean of the first
+edge is subtracted, so that the signal starts at zero. This makes the cross-correlation
+independent of slow drifts.
+"""
+function detrend_linear(
+    x::AbstractVector{<:Real},
+    edge_fraction::Real;
+    window::UnitRange{Int} = 1:length(x),
+)
+    n = length(window)
+    n < 2 && return x .- x[first(window)]
+    edge = max(1, floor(Int, n * edge_fraction))
+    first_edge = window[1:edge]
+    last_edge = window[(n-edge+1):n]
+    slope =
+        (mean(x[last_edge]) - mean(x[first_edge])) / (mean(last_edge) - mean(first_edge))
+    y = x .- slope .* (1:length(x))
+    return y .- mean(y[first_edge])
+end
+
+"""
+    woody_latency_estimation(data_epoched::Array{Float64,3}, cfg::RideConfig)
+
+Estimate the initial C latencies with Woody's method as used by the original RIDE.
+
+The window `cfg.c_estimation_range` of every trial is low-pass filtered (`cfg.xcorr_lowpass`, if `cfg.filtering[1]`),
+linearly detrended and tapered. Each trial is then cross-correlated with the average of all other trials (mean removed,
+normalised), the cross-correlation curves are averaged over channels, low-pass filtered and detrended. The lag
+is the peak nearest to zero lag; trials without a peak get a random lag (normally distributed with the
+standard deviation of the other trials, random numbers from `cfg.heuristic2_rng`). Finally the lags are centred
+on their median and expressed as C latency (see [`c_nominal_start`](@ref)).
+
+# Arguments
+- `data_epoched::Array{Float64,3}`: Epoched data in shape (channels, samples, epochs).
+- `cfg::RideConfig`: Configuration for the RIDE algorithm.
+
+# Returns
+- `latencies_df::DataFrame` : DataFrame with the latencies of every epoch and a fixed=false column.
+"""
+function woody_latency_estimation(data_epoched::Array{Float64,3}, cfg::RideConfig)
+    n_channels, _, n_trials = size(data_epoched)
+    @assert n_trials > 1 "Woody's method needs at least two trials"
+    first_sample =
+        round(Int, (cfg.c_estimation_range[1] - cfg.epoch_range[1]) * cfg.sfreq) + 1
+    last_sample =
+        round(Int, (cfg.c_estimation_range[2] - cfg.epoch_range[1]) * cfg.sfreq) + 1
+    window_length = last_sample - first_sample + 1
+    max_lag = window_length ÷ 2
+    taper = tukey(window_length, 2 * cfg.taper_fraction)
+
+    # low-pass, detrend and taper the estimation window of every channel and trial
+    x = data_epoched[:, first_sample:last_sample, :]
+    for t = 1:n_trials, c = 1:n_channels
+        v = x[c, :, t]
+        if cfg.filtering[1]
+            v = lowpass_filter(v, cfg.xcorr_lowpass, cfg.sfreq)
+        end
+        x[c, :, t] = detrend_linear(v, cfg.taper_fraction) .* taper
+    end
+
+    # cross-correlation with the leave-one-out average, averaged over channels
+    x_sum = sum(x, dims = 3)
+    curves = Vector{Vector{Float64}}(undef, n_trials)
+    for t = 1:n_trials
+        curve = zeros(2 * max_lag + 1)
+        for c = 1:n_channels
+            a = x[c, :, t] .- mean(x[c, :, t])
+            template = (x_sum[c, :, 1] .- x[c, :, t]) ./ (n_trials - 1)
+            b = template .- mean(template)
+            xc = xcorr(a, b; padmode = :none) # zero lag is at index window_length
+            curve .+=
+                xc[(window_length-max_lag):(window_length+max_lag)] ./
+                max(sqrt(sum(abs2, a) * sum(abs2, b)), eps())
+        end
+        curve ./= n_channels
+        if cfg.filtering[1]
+            curve = lowpass_filter(curve, cfg.xcorr_lowpass, cfg.sfreq)
+        end
+        curves[t] = detrend_linear(curve, cfg.taper_fraction)
+    end
+
+    # peak nearest to the zero lag; random lag if there is no peak
+    zero_lag = max_lag + 1
+    lags = zeros(Int, n_trials)
+    has_peak = falses(n_trials)
+    for t = 1:n_trials
+        peaks = findmaxima(curves[t]).indices
+        if !isempty(peaks)
+            lags[t] = peaks[argmin(abs.(peaks .- zero_lag))] - zero_lag
+            has_peak[t] = true
+        end
+    end
+    standard_deviation = count(has_peak) > 1 ? std(lags[has_peak]) : 0.0
+    for t in findall(.!has_peak)
+        lags[t] = clamp(
+            round(Int, standard_deviation * randn(cfg.heuristic2_rng)),
+            -max_lag,
+            max_lag,
+        )
+    end
+
+    # centre the lags on their median
+    lags .-= round(Int, median(lags))
+    return DataFrame(latency = c_nominal_start(cfg) .+ lags, fixed = false)
 end
 
 """
@@ -250,7 +391,7 @@ Latencies marked as fixed are skipped.
 # Keyword arguments (if needed)
 - `equality_threshold::Float64 = 0.9`: Threshold to determine which peaks are considered as competing.
     Any peak with a value > maximum * equality_threshold is considered a competing peak, with maximum being the highest peak.
-    The threshold must be between 0 and 1.
+    The threshold must be between 0 and 1; with 0 all peaks are competing peaks.
 - `onset::Int64 = 0`: Onset of the kernel used in the cross correlation. Used to bring the latencies into the proper format.
 """
 function heuristic3_pick_closest_xcorr_peak!(
@@ -262,7 +403,7 @@ function heuristic3_pick_closest_xcorr_peak!(
 )
     @assert size(latencies_df, 1) == size(xcorr, 1) "latencies_df and xcorr must have the same size"
     @assert size(latencies_df_old, 1) == size(latencies_df, 1) "latencies_df and latencies_df_old must have the same size"
-    @assert equality_threshold > 0 && equality_threshold <= 1 "equality_threshold must be between 0 and 1"
+    @assert equality_threshold >= 0 && equality_threshold <= 1 "equality_threshold must be between 0 and 1"
     for (i, row) in enumerate(eachrow(latencies_df))
         # skip fixed entries
         if row.fixed
@@ -275,7 +416,7 @@ function heuristic3_pick_closest_xcorr_peak!(
         maximum_value = findmax(maxima.heights)[1]
         competing_peaks = []
         for (j, peak) in enumerate(maxima.indices)
-            if xcorr[i][peak] > maximum_value * equality_threshold
+            if equality_threshold == 0 || xcorr[i][peak] > maximum_value * equality_threshold
                 push!(competing_peaks, peak - onset)
             end
         end

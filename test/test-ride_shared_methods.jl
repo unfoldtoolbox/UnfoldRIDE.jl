@@ -264,6 +264,7 @@ end
         c_estimation_range = [0.2, 1.2],
         tukey_window = [0.2, 0.8],
         epoch_range = [-0.3, 1.6],
+        initial_latency_method = :peak,
     )
     # three trials, a peak at a different latency in each
     data = zeros(2, 1500)
@@ -301,4 +302,97 @@ end
     # fixed latencies are not updated, all others are set to the maximum of the xcorr
     update_c_latencies!(latencies_df, nothing, nothing, xc, [25, 25], 0, cfg)
     @test latencies_df.latency == [25, 10]
+end
+
+
+@testset "lowpass_filter and detrend_linear" begin
+    sfreq = 100
+    t = (0:299) ./ sfreq
+    slow = sin.(2π .* 1 .* t)
+    fast = sin.(2π .* 20 .* t)
+    filtered = lowpass_filter(slow .+ fast, 4, sfreq)
+    @test length(filtered) == 300
+    # the fast oscillation is removed, the slow one stays (apart from the edges)
+    @test cor(filtered[50:250], slow[50:250]) > 0.99
+    @test maximum(abs.(filtered[50:250] .- slow[50:250])) < 0.1
+    # works on short signals
+    @test length(lowpass_filter(randn(MersenneTwister(1), 20), 4, sfreq)) == 20
+
+    # linear trend is removed and the signal starts at zero
+    x = 3 .+ 0.5 .* (1:100) .+ sin.(2π .* (1:100) ./ 50)
+    y = detrend_linear(x, 0.2)
+    @test abs(mean(y[1:20])) < 1e-10
+    @test abs(mean(y[81:100]) - mean(y[1:20])) < 0.1 # the edges are on the same level
+    @test maximum(abs.(y)) < 2
+    # a window restricts the edges that determine the trend
+    z = detrend_linear(x, 0.2; window = 21:80)
+    @test abs(mean(z[21:32])) < 1e-8
+    @test abs(mean(z[69:80]) - mean(z[21:32])) < 0.1
+end
+
+@testset "woody latency estimation" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    @test cfg.initial_latency_method == :woody
+    @test_throws AssertionError RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        initial_latency_method = :nonsense,
+    )
+    # centre of c_estimation_range (0.55 s) + c_range[1] (-0.2 s), relative to the epoch start (-0.3 s)
+    @test c_nominal_start(cfg) == round(Int, (0.55 + 0.3 - 0.2) * 100)
+
+    # trials with a C-like bump at varying latencies (plus noise), two channels
+    rng = MersenneTwister(42)
+    n_trials = 40
+    shifts = rand(rng, -15:15, n_trials)
+    epoch_length = 191
+    gap = 200
+    data = zeros(2, gap + n_trials * (epoch_length + gap))
+    evts = DataFrame(event = Char[], latency = Int[])
+    for t = 1:n_trials
+        epoch_start = gap + (t - 1) * (epoch_length + gap) + 1
+        # epoch sample 86 is 0.55 s after the stimulus
+        bump = [exp(-((i - (86 + shifts[t])) / 8)^2) for i = 1:epoch_length]
+        data[1, epoch_start:(epoch_start+epoch_length-1)] = bump .+ 0.05 .* randn(rng, epoch_length)
+        data[2, epoch_start:(epoch_start+epoch_length-1)] = -0.5 .* bump .+ 0.05 .* randn(rng, epoch_length)
+        push!(evts, (event = 'S', latency = epoch_start + 30))
+    end
+
+    df = initial_peak_estimation(data, evts, cfg)
+    @test size(df, 1) == n_trials
+    @test df.fixed == fill(false, n_trials)
+    # the latencies are centred on the nominal position ...
+    @test abs(median(df.latency) - c_nominal_start(cfg)) <= 0.5
+    # ... and follow the true shifts (relative to their median)
+    @test cor(df.latency, shifts) > 0.9
+    @test mean(abs.((df.latency .- median(df.latency)) .- (shifts .- median(shifts)))) < 2
+
+    # the peak method finds the maximum, not centred
+    cfg_peak = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        initial_latency_method = :peak,
+    )
+    df_peak = initial_peak_estimation(data[1, :], evts, cfg_peak)
+    @test cor(df_peak.latency, shifts) > 0.9
+    # bump maximum at epoch sample 86 + shift (1-based) => start of the c_range at (85 + shift) - 20
+    @test mean(abs.(df_peak.latency .- (65 .+ shifts))) < 1
 end

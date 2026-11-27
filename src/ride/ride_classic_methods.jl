@@ -37,7 +37,47 @@ end
 
 
 """
-    classic_decomposition(data, evts_s, evts_r, evts_c, cfg; iterations = cfg.inner_iteration_limit, average = median, start = nothing)
+    estimate_component(epoched, cfg; average = median, taper = true)
+
+Estimate a component from its epochs (data minus the other components). Like the original RIDE every epoch
+is linearly detrended over the window (the trend is estimated from the first and last `cfg.taper_fraction` of
+the window), the epochs are combined with `average` and the result is tapered with a Tukey window
+(`alpha = 2 * cfg.taper_fraction`), so that the component smoothly goes to zero at the edges of its window.
+
+# Arguments
+- `epoched::Array{Float64,3}`: Epochs in shape (1, samples, epochs).
+- `cfg::RideConfig`: Configuration for the RIDE algorithm.
+
+# Keyword arguments
+- `average = median`: Function (`median` or `mean`) used to combine the epochs, called with `dims = 3`.
+- `taper::Bool = true`: Detrend the epochs and taper the component. Not done if false or if `cfg.taper_fraction` is 0.
+
+# Returns
+- `erp::Array{Float64,3}`: The component in shape (1, samples, 1).
+"""
+function estimate_component(
+    epoched::Array{Float64,3},
+    cfg::RideConfig;
+    average = median,
+    taper::Bool = true,
+)
+    taper = taper && cfg.taper_fraction > 0
+    x = epoched
+    if taper
+        x = copy(epoched)
+        for e in axes(x, 3)
+            x[1, :, e] = detrend_linear(x[1, :, e], cfg.taper_fraction)
+        end
+    end
+    erp = average(x, dims = 3)
+    if taper
+        erp = erp .* reshape(tukey(size(erp, 2), 2 * cfg.taper_fraction), 1, :, 1)
+    end
+    return erp
+end
+
+"""
+    classic_decomposition(data, evts_s, evts_r, evts_c, cfg; iterations = cfg.inner_iteration_limit, average = median, taper = true, start = nothing)
 
 Decompose the data of a single channel into the S, R and C component by alternately estimating
 each component from the data minus the other two.
@@ -57,6 +97,7 @@ The decomposition ends when all components converged or after `iterations` itera
 # Keyword arguments
 - `iterations::Int = cfg.inner_iteration_limit`: Maximum number of alternating estimation rounds.
 - `average = median`: Function (`median` or `mean`) used to combine the epochs of a component, called with `dims = 3`.
+- `taper::Bool = true`: Detrend the epochs and taper every component, see [`estimate_component`](@ref).
 - `start = nothing`: Tuple `(s_erp, r_erp)` of components to start from instead of zeros.
 
 # Returns
@@ -71,6 +112,7 @@ function classic_decomposition(
     cfg::RideConfig;
     iterations::Int = cfg.inner_iteration_limit,
     average = median,
+    taper::Bool = true,
     start = nothing,
 )
     c_range_adj = c_range_adjusted(cfg.c_range)
@@ -114,7 +156,7 @@ function classic_decomposition(
             others = [(events[j], erps[j], ranges[j]) for j = 1:3 if j != k]
             data_subtracted =
                 subtract_to_data_epoched(data, events[k], ranges[k], others, cfg.sfreq)
-            erps[k] = average(data_subtracted, dims = 3)
+            erps[k] = estimate_component(data_subtracted, cfg; average, taper)
         end
         all(converged) && break
     end

@@ -44,7 +44,8 @@ latency. The latencies are centred on their median. `:peak` picks the maximum ab
 - `xcorr_lowpass::Float64 = 4.0`: Cutoff (Hz) of the low-pass filter used for the cross-correlation, i.e. for the Woody-style
 initial latency estimation and the pattern matching (applied if `filtering[1]` is true).
 - `taper_fraction::Float64 = 0.2`: Fraction of a window at each edge that is used for linear detrending and
-tapered with a Tukey window (alpha = 2 * `taper_fraction`).
+tapered with a Tukey window (alpha = 2 * `taper_fraction`). The windows of the S, R and C component are detrended
+and tapered in the iterations of ClassicMode like in the original RIDE (0 switches this off).
 - `inner_iteration_limit::Int = 100`: The maximum number of iterations of the inner decomposition of ClassicMode (the
 alternating estimation of S, R and C for fixed C latencies). A component stops being updated as soon as it converged, see
 `inner_convergence`; before the number of iterations was fixed to 25.

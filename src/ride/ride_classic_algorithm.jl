@@ -183,6 +183,7 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
             start = (s_erp[ch:ch, :, :], r_erp[ch:ch, :, :]),
             iterations = 1,
             average = mean,
+            taper = false,
         ) for ch = 1:n_channels
     ]
     s_erp, r_erp, c_erp = [reduce(vcat, getindex.(decomposed, k)) for k = 1:3]

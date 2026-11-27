@@ -468,3 +468,66 @@ end
     @test_throws AssertionError ride_cfg(inner_iteration_limit = 0)
 end
 
+
+@testset "estimate_component and tapered decomposition" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    @test cfg.taper_fraction == 0.2
+
+    # epochs with a trend and an offset around a bump
+    n = 100
+    bump = [exp(-((i - 50) / 10)^2) for i = 1:n]
+    epochs = zeros(1, n, 20)
+    for e = 1:20
+        epochs[1, :, e] = bump .+ (0.01 * e) .* (1:n) .+ e
+    end
+    erp = UnfoldRIDE.estimate_component(epochs, cfg)
+    @test size(erp) == (1, n, 1)
+    # the offsets and trends are removed, the component is tapered to zero at the edges
+    @test abs(erp[1, 1, 1]) < 1e-10
+    @test abs(erp[1, end, 1]) < 1e-10
+    @test cor(vec(erp), bump) > 0.99
+    @test maximum(abs.(erp)) < 1.5
+
+    # no detrending and tapering if switched off
+    erp_raw = UnfoldRIDE.estimate_component(epochs, cfg; taper = false)
+    @test erp_raw == median(epochs, dims = 3)
+    cfg_off = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        taper_fraction = 0.0,
+    )
+    @test UnfoldRIDE.estimate_component(epochs, cfg_off) == erp_raw
+    @test_throws AssertionError RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        taper_fraction = 0.6,
+    )
+
+    # slow drifts in the continuous data do not distort the components
+    data, evts_s, evts_r, evts_c, (s_shape, r_shape, c_shape) = synthetic_ride_data()
+    drift = 0.01 .* (1:size(data, 2))' .- 0.01 .* sin.(2π .* (1:size(data, 2))' ./ 1500)
+    data_drift = data .+ drift
+    c_taper = UnfoldRIDE.classic_decomposition(data_drift, evts_s, evts_r, evts_c, cfg)[3]
+    c_notaper = UnfoldRIDE.classic_decomposition(data_drift, evts_s, evts_r, evts_c, cfg_off)[3]
+    @test cor(vec(c_taper), c_shape) > 0.95
+    @test cor(vec(c_taper), c_shape) > cor(vec(c_notaper), c_shape)
+end
+

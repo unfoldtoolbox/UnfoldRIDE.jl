@@ -105,8 +105,9 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
         )
     end
 
+    # the initial estimate counts as history (like in the original RIDE)
     c_latencies_df_prev_prev = nothing
-    c_latencies_df_prev = nothing
+    c_latencies_df_prev = deepcopy(c_latencies_df)
 
     ## iteration start
     for i in range(1, cfg.iteration_limit)

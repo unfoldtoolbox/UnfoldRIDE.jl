@@ -332,8 +332,11 @@ end
 """
     heuristic1_monoton_latency_changes!(latencies_df::DataFrame, latencies_df_old::DataFrame, latencies_df_old_old::DataFrame)
 
-Assure that the changes in the latencies are monotonic, i.e. they always change in one direction.
-If a non monotonic change is detected, revert the change and set the latency as fixed in the DataFrame.
+Assure that the latencies converge, i.e. they keep changing in one direction.
+If the change reverses its direction or if the latency does not change anymore, the change is reverted
+(the previous latency is kept) and the latency is set as fixed in the DataFrame: it is never updated again.
+Like in the original RIDE the initial latency estimate counts as the first previous latency,
+so the heuristic is first applied in the second update.
 
 # Arguments
 - `latencies_df::DataFrame`: The current latencies DataFrame.
@@ -351,10 +354,11 @@ function heuristic1_monoton_latency_changes!(
         end
         prev_change = latencies_df_old.latency[i] - latencies_df_old_old.latency[i]
         new_change = row.latency - latencies_df_old.latency[i]
-        if prev_change > 0 && new_change < 0 || prev_change < 0 && new_change > 0
+        # a change in the opposite direction or no change (at least one of the changes is zero)
+        if prev_change * new_change <= 0
             row.latency = latencies_df_old.latency[i]
             row.fixed = true
-            @debug "heuristic1 reverted non-monoton latency change for epoch $i"
+            @debug "heuristic1 fixed the latency of epoch $i (latency evolution reversed or converged)"
         end
     end
 end
@@ -440,7 +444,7 @@ function heuristic3_pick_closest_xcorr_peak!(
             continue
         end
         maxima = findmaxima(xcorr[i])
-        if isempty(maxima)
+        if isempty(maxima.indices)
             continue
         end
         maximum_value = findmax(maxima.heights)[1]
@@ -477,9 +481,11 @@ end
 
 Update the C latencies from the cross correlation results and apply the enabled heuristics.
 
-The latency of every non-fixed epoch is set to the maximum of its cross correlation. Heuristic 1
-needs the two previous latency tables, heuristics 2 and 3 the previous one. They are skipped if
-the respective tables are `nothing` (first iterations). Finally the latencies are centred on the nominal
+The latency of every non-fixed epoch is set to the maximum of its cross correlation. Heuristic 3 then
+selects the peak closest to the previous latency and heuristic 2 randomizes latencies without a peak. The
+latencies are centred and heuristic 1 checks the evolution of the latency. Heuristic 1 needs the two previous
+latency tables, heuristics 2 and 3 the previous one. They are skipped if the respective tables are `nothing`
+(first iterations). Finally the latencies are centred on the nominal
 latency, see [`center_latencies!`](@ref).
 
 # Arguments
@@ -506,11 +512,14 @@ function update_c_latencies!(
         row.latency = maxima[i]
     end
 
-    if cfg.heuristic1 && !isnothing(latencies_df_prev) && !isnothing(latencies_df_prev_prev)
-        heuristic1_monoton_latency_changes!(
+    # heuristics 3 and 2 select the peak and randomize the latency if there is none
+    if cfg.heuristic3 && !isnothing(latencies_df_prev)
+        heuristic3_pick_closest_xcorr_peak!(
             latencies_df,
             latencies_df_prev,
-            latencies_df_prev_prev,
+            xcorr;
+            equality_threshold = cfg.heuristic3_threshhold,
+            onset = onset,
         )
     end
 
@@ -523,13 +532,14 @@ function update_c_latencies!(
         )
     end
 
-    if cfg.heuristic3 && !isnothing(latencies_df_prev)
-        heuristic3_pick_closest_xcorr_peak!(
+    # the new latencies are relative to the median, then heuristic 1 checks the latency evolution
+    center_latencies!(latencies_df, cfg)
+
+    if cfg.heuristic1 && !isnothing(latencies_df_prev) && !isnothing(latencies_df_prev_prev)
+        heuristic1_monoton_latency_changes!(
             latencies_df,
             latencies_df_prev,
-            xcorr;
-            equality_threshold = cfg.heuristic3_threshhold,
-            onset = onset,
+            latencies_df_prev_prev,
         )
     end
 

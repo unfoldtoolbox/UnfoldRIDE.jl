@@ -38,6 +38,41 @@ include("../src/ride/ride_shared_methods.jl")
         @test latencies_df.fixed == [false, true]
     end
 
+    @testset "heuristic1 converged" begin
+        # no change in the latency (or in the previous latency) counts as converged
+        latencies_df = DataFrame(latency = [70, 20, 31], fixed = [false, false, false])
+        latencies_df_old = DataFrame(latency = [70, 30, 30], fixed = [false, false, false])
+        latencies_df_old_old = DataFrame(latency = [60, 40, 30], fixed = [false, false, false])
+
+        heuristic1_monoton_latency_changes!(
+            latencies_df,
+            latencies_df_old,
+            latencies_df_old_old,
+        )
+        # no new change / continued decrease / no previous change
+        @test latencies_df.latency == [70, 20, 30]
+        @test latencies_df.fixed == [true, false, true]
+
+        # fixed latencies are not touched
+        latencies_df = DataFrame(latency = [75], fixed = [true])
+        heuristic1_monoton_latency_changes!(
+            latencies_df,
+            DataFrame(latency = [70], fixed = [true]),
+            DataFrame(latency = [75], fixed = [true]),
+        )
+        @test latencies_df.latency == [75]
+    end
+
+    @testset "heuristic3 epochs without peaks" begin
+        # without any peak the latency stays untouched (heuristic 2 takes care of it)
+        xc = [hanning(100) .* -1, vcat(zeros(30), hanning(40), zeros(30))]
+        latencies_df = DataFrame(latency = [5, 7], fixed = [false, false])
+        old = DataFrame(latency = [5, 7], fixed = [false, false])
+        heuristic3_pick_closest_xcorr_peak!(latencies_df, old, xc)
+        @test latencies_df.latency[1] == 5
+        @test latencies_df.latency[2] in 50:51
+    end
+
     ## test heuristic2
     @testset "heuristic2" begin
         epoch1 = reshape(vcat(zeros(100), hanning(100) .* -1), (1, :, 1))

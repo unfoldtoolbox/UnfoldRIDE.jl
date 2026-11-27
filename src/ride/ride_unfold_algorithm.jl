@@ -55,10 +55,7 @@ function ride_algorithm(
         ##
 
         ## update C latencies via pattern matching and apply heuristics
-        if cfg.filtering[1]
-            residue = mapslices(x -> dspfilter(x, 5, cfg.sfreq), residue; dims = 2)
-        end
-        xcorr, m, onset = unfold_pattern_matching(residue, c_erp, evts_s, cfg)
+        xcorr, m, onset = c_pattern_matching(residue, c_erp, evts_s, cfg)
         update_c_latencies!(
             c_latencies_df,
             c_latencies_df_prev,

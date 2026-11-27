@@ -31,7 +31,7 @@ function findxcorrpeak(
 end
 
 """
-    findxcorrpeak(data::Array{Float64,3}, kernel::Matrix{Float64}; window = false)
+    findxcorrpeak(data::Array{Float64,3}, kernel::Matrix{Float64}; window = false, normalized = false, lags = nothing, curve_filter = identity)
 
 Multichannel version of `findxcorrpeak`: The cross correlation is calculated for every
 channel and epoch and then averaged over the channels, so that one latency per epoch is
@@ -44,28 +44,58 @@ found for all channels.
 # Keyword arguments
 - `window::Bool = false`: Apply a Hanning window to the kernel before cross-correlation,
     favoring central values of the kernel.
+- `normalized::Bool = false`: Remove the mean of the epoch and the kernel and normalise the
+    cross correlation by the norms of both (a correlation coefficient of one means a perfect match).
+- `lags = nothing`: Range of latencies (kernel onsets in samples, 0 is the epoch start) the peak is searched in.
+    All possible latencies if `nothing`.
+- `curve_filter = identity`: Function applied to the channel-averaged cross correlation curve of every epoch
+    (e.g. a low-pass filter) before the latency range is selected.
 
 # Returns
-- `xc::Vector{Vector{Float64}}` : Channel-averaged cross correlation result per epoch.
-- `maxima::Vector{Int}` : Maxima of the cross correlation per epoch.
-- `onset::Int` : Onset of the kernel.
+- `xc::Vector{Vector{Float64}}` : Channel-averaged cross correlation result per epoch, only the part within `lags`.
+- `maxima::Vector{Int}` : Latency of the maximum of the cross correlation per epoch.
+- `onset::Int` : Onset of the kernel: Index `i` of `xc` is the latency `i - onset`.
 """
 function findxcorrpeak(
     data::Array{Float64,3},
     kernel::Matrix{Float64};
     window::Bool = false,
+    normalized::Bool = false,
+    lags::Union{Nothing,UnitRange{Int}} = nothing,
+    curve_filter = identity,
 )
-    n_channels, _, n_epochs = size(data)
+    n_channels, n_samples, n_epochs = size(data)
     @assert n_channels == size(kernel, 1) "data and kernel must have the same number of channels"
-    weightedkernel = window ? kernel .* hanning(size(kernel, 2))' : kernel
+    kernel_length = size(kernel, 2)
+    weightedkernel = window ? kernel .* hanning(kernel_length)' : kernel
+    if normalized
+        weightedkernel = weightedkernel .- mean(weightedkernel, dims = 2)
+    end
+    kernel_norms = vec(sqrt.(sum(abs2, weightedkernel, dims = 2)))
+
+    # all possible latencies are -(kernel_length-1):(n_samples-1); xc index = latency + kernel_length
+    first_lag = isnothing(lags) ? -(kernel_length - 1) : max(first(lags), -(kernel_length - 1))
+    last_lag = isnothing(lags) ? n_samples - 1 : min(last(lags), n_samples - 1)
+    @assert first_lag <= last_lag "The latency range does not overlap with the epoch"
+    selected = (first_lag+kernel_length):(last_lag+kernel_length)
+
     xc = Vector{Vector{Float64}}(undef, n_epochs)
     for e = 1:n_epochs
-        xc[e] = mean(
-            xcorr(data[c, :, e], weightedkernel[c, :]; padmode = :none) for
-            c = 1:n_channels
-        )
+        full = zeros(n_samples + kernel_length - 1)
+        for c = 1:n_channels
+            x = data[c, :, e]
+            if normalized
+                x = x .- mean(x)
+                full .+=
+                    xcorr(x, weightedkernel[c, :]; padmode = :none) ./
+                    max(sqrt(sum(abs2, x)) * kernel_norms[c], eps())
+            else
+                full .+= xcorr(x, weightedkernel[c, :]; padmode = :none)
+            end
+        end
+        xc[e] = curve_filter(full ./ n_channels)[selected]
     end
-    onset::Int = size(kernel, 2)
+    onset::Int = 1 - first_lag
     maxima::Vector{Int} = [findmax(x)[2] for x in xc] .- onset
     return xc, maxima, onset
 end
@@ -713,35 +743,85 @@ function prepare_epoch_info(data::Array{Float64,2}, evts::DataFrame, cfg::RideCo
 end
 
 """
-    tukey_window(data, window::Tuple)
+    c_search_range(cfg::RideConfig)
 
-Wrapper for `DSP.window.tukey` to work on epoched data. Applies a tukey window on S component locked data before cross correlation to ensure the C component is only estimated in a specific range.
+The range of C latencies (samples from the epoch start to the beginning of the `c_range`) that are considered
+in the cross correlation: The C onset has to be within `cfg.tukey_window` (relative to the stimulus onset).
+"""
+function c_search_range(cfg::RideConfig)
+    first_lag =
+        round(Int, (cfg.tukey_window[1] - cfg.epoch_range[1] + cfg.c_range[1]) * cfg.sfreq)
+    last_lag =
+        round(Int, (cfg.tukey_window[2] - cfg.epoch_range[1] + cfg.c_range[1]) * cfg.sfreq)
+    return first_lag:last_lag
+end
+
+"""
+    c_pattern_matching(residue::Matrix{Float64}, c_erp::Matrix{Float64}, evts_s, cfg::RideConfig)
+
+Cross correlate the C component with the residue (the data minus the S and R components) of every epoch, like
+the pattern matching of the original RIDE.
+
+The residue is epoched (S events), and if `cfg.filtering[1]` is set, low-pass filtered (`cfg.xcorr_lowpass`),
+like the C component, which is used as template. Every epoch is linearly detrended over the window the
+C component is expected in (so that drifts do not influence the latency) and cross-correlated with the template
+(mean removed, normalised). The curves are averaged over channels, low-passed (`cfg.filtering[1]`) and detrended.
+Only latencies for which the C onset is within `cfg.tukey_window` are considered.
 
 # Arguments
-- data: Epoched data
-- window: The estimation window (in relation to S). In seconds.
+- `residue::Matrix{Float64}`: Continuous residue in shape (channels, samples).
+- `c_erp::Matrix{Float64}`: C component in shape (channels, samples).
+- `evts_s::DataFrame`: S events used to epoch the residue.
+- `cfg::RideConfig`: Configuration for the RIDE algorithm.
 
 # Returns
-- Epochs with applied tukey window
+- `xc`, `maxima`, `onset`: See [`findxcorrpeak`](@ref).
 """
-function tukey_window(data, τ_epoch::Vector, τ_comp::Vector, cfg)
-    # Calculate the number of samples for the tukey window based on the component range and sampling frequency
-    n = length(range(τ_comp[1], step = 1/cfg.sfreq, stop = τ_comp[2]))
-    t = tukey(n, 0.5)
+function c_pattern_matching(
+    residue::Matrix{Float64},
+    c_erp::Matrix{Float64},
+    evts_s,
+    cfg::RideConfig,
+)
+    epoched, _ = Unfold.epoch(
+        data = residue,
+        tbl = evts_s,
+        τ = cfg.epoch_range,
+        sfreq = cfg.sfreq,
+    )
+    _, epoched = Unfold.drop_missing_epochs(evts_s, epoched)
+    n_channels, n_samples, n_epochs = size(epoched)
 
-    @debug "Data size: $(size(data)), Tukey window size: $(length(t)), Epoch range: $τ_epoch, Component range: $τ_comp"
-    # Make sure tukey is shorter than the epoch length
+    template = copy(c_erp)
+    if cfg.filtering[1]
+        for c = 1:n_channels
+            template[c, :] = lowpass_filter(template[c, :], cfg.xcorr_lowpass, cfg.sfreq)
+            for e = 1:n_epochs
+                epoched[c, :, e] = lowpass_filter(epoched[c, :, e], cfg.xcorr_lowpass, cfg.sfreq)
+            end
+        end
+    end
 
-    # Pad the tukey window to match the epoch size
-    latency_from_epoch_start =
-        length(range(τ_epoch[1], step = 1/cfg.sfreq, stop = τ_comp[1]))
-    t = pad_erp_to_epoch_size(t, latency_from_epoch_start, cfg)
+    # detrend over the window the C component is expected in
+    expected_start = c_nominal_start(cfg)
+    window = max(1, expected_start + 1):min(n_samples, expected_start + size(template, 2))
+    for c = 1:n_channels, e = 1:n_epochs
+        epoched[c, :, e] = detrend_linear(epoched[c, :, e], cfg.taper_fraction; window)
+    end
 
-    @debug "Tukey window size after padding: $(size(t)), Data size: $(size(data))"
-    t = reshape(t, 1, length(t), 1)  # Reshape to (1, samples, 1)
-
-    d = data .* t
-    return d
+    function curve_filter(x)
+        if cfg.filtering[1]
+            x = lowpass_filter(x, cfg.xcorr_lowpass, cfg.sfreq)
+        end
+        return detrend_linear(x, cfg.taper_fraction)
+    end
+    return findxcorrpeak(
+        epoched,
+        template;
+        normalized = true,
+        lags = c_search_range(cfg),
+        curve_filter = curve_filter,
+    )
 end
 
 """

@@ -138,32 +138,7 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
                 cfg.sfreq,
             ) for ch = 1:n_channels
         )
-        if cfg.filtering[1] # TODO: Check if this is correct; also check for filter artefacts
-            data_subtracted_s_and_r =
-                mapslices(x -> dspfilter(x, 5, cfg.sfreq), data_subtracted_s_and_r; dims = 2)
-        end
-        data_epoched_subtracted_s_and_r, n = Unfold.epoch(
-            data = data_subtracted_s_and_r,
-            tbl = evts_s,
-            τ = cfg.epoch_range,
-            sfreq = cfg.sfreq,
-        )
-
-        @debug "Size before dropping missing epochs: " size(data_epoched_subtracted_s_and_r)
-
-        n, data_epoched_subtracted_s_and_r =
-            Unfold.drop_missing_epochs(evts_s, data_epoched_subtracted_s_and_r)
-
-        @debug "Size after dropping missing epochs: " size(data_epoched_subtracted_s_and_r)
-
-        data_epoched_subtracted_s_and_r = tukey_window(
-            data_epoched_subtracted_s_and_r,
-            cfg.epoch_range,
-            cfg.tukey_window,
-            cfg,
-        )
-
-        xcorr, m, onset = findxcorrpeak(data_epoched_subtracted_s_and_r, c_erp[:, :, 1])
+        xcorr, m, onset = c_pattern_matching(data_subtracted_s_and_r, c_erp[:, :, 1], evts_s, cfg)
         ##
 
         ## update latencies and apply heuristics

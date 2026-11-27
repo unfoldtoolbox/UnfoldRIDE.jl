@@ -20,6 +20,7 @@ using RobustModels
             r_range = [0, 0.8],
             c_range = [-0.4, 0.4], # change to -0.4 , 0.4 or something because it's attached to the latency of C
             c_estimation_range = [0.2, 0.9],
+            xcorr_lowpass = 8.0, # the simulated components are ~100 ms wide, more than a 4 Hz low-pass preserves
             tukey_window = [0.2, 0.8],
             epoch_range = [-0.3, 1.6],
             iteration_limit = 5,

@@ -15,7 +15,9 @@ through manual inspection of the data.
 component latency estimation. The range is relative to the stimulus onset and cannot exceed `epoch_range`.
 With `initial_latency_method = :woody` it is the window that is cross-correlated and its centre is the
 onset of the C component for the median trial, i.e. the `c_range` is placed around the centre of this range.
-- `tukey_window::Vector{Float64}`: The range of the Tukey window used during the cross-correlation. The range is relative to the stimulus onset and cannot exceed `epoch_range`.
+- `tukey_window::Vector{Float64}`: The range in which the C component may be found during the cross-correlation: Only latencies for which the onset of the C component (the centre of the `c_range`
+window, i.e. relative to the stimulus onset) is within this range are considered. The range is relative to the stimulus onset and cannot exceed `epoch_range`.
+(The name is historical, the data is no longer tapered with a Tukey window.)
 - formulas = [@formula(0 ~ 1), @formula(0 ~ 1), @formula(0 ~ 1)]: Vector containing formulas for the S, R, and C component (in this order!!!).
 Only used during the UnfoldRIDE algorithm.
 - `epoch_range::Vector{Float64}`: The range of one epoch centered around the stimulus onset.
@@ -30,14 +32,14 @@ and fixes a latency on encountering a convex xcorrelation result.
 competing peaks in the xcorrelation results. The peak closest to the previous latency is chosen.
 - `heuristic3_threshhold::Float64 = 0.9`: The threshold used for heuristic 3. If the peak is
 below this threshold * the maximum peak, it is considered a competing peak.
-- `filtering::Tuple{Bool, Bool} = (true, true)`: A flag to enable/disable filtering of the data at 5Hz before performing the cross correlation (`filtering[1]`) and at 20Hz before decomposition iteration (`filtering[2]`). 
+- `filtering::Tuple{Bool, Bool} = (true, true)`: A flag to enable/disable low-pass filtering of the data and of the C template (and of the cross-correlation curve) at `xcorr_lowpass` Hz (4 Hz by default) before/during the cross correlation (`filtering[1]`) and at 20Hz before decomposition iteration (`filtering[2]`). 
 Both are set to true by default, since these are the original RIDE defaults.
 - `initial_latency_method::Symbol = :woody`: How the initial C latencies are estimated: `:woody` (as in the original
 RIDE) cross-correlates the 4 Hz low-passed, detrended and tapered `c_estimation_range` of every trial with the
 average of all other trials and takes the peak closest to the zero lag; trials without a peak get a random
 latency. The latencies are centred on their median. `:peak` picks the maximum absolute value in `c_estimation_range`.
-- `xcorr_lowpass::Float64 = 4.0`: Cutoff (Hz) of the low-pass filter used for the Woody-style initial latency estimation
-(applied if `filtering[1]` is true).
+- `xcorr_lowpass::Float64 = 4.0`: Cutoff (Hz) of the low-pass filter used for the cross-correlation, i.e. for the Woody-style
+initial latency estimation and the pattern matching (applied if `filtering[1]` is true).
 - `taper_fraction::Float64 = 0.2`: Fraction of a window at each edge that is used for linear detrending and
 tapered with a Tukey window (alpha = 2 * `taper_fraction`).
 - `save_interim_results::Bool = false`: A flag to enable/disable saving the interim results of

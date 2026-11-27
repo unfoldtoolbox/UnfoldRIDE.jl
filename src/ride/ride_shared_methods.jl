@@ -711,12 +711,93 @@ function save_interim_results!(
 end
 
 """
+    stimulus_locked_component(data_length, evts_component, erp, range, evts_s, cfg::RideConfig)
+
+The stimulus-locked average of a component: The component `erp` is placed in an empty continuous signal at the events
+`evts_component` (at `range[1]` relative to every event, like [`subtract_to_data`](@ref) does), then the signal is epoched
+around the S events and averaged over the epochs.
+
+# Returns
+- `Vector{Float64}`: The average in epoch length.
+"""
+function stimulus_locked_component(
+    data_length::Int,
+    evts_component,
+    erp::Vector{Float64},
+    range,
+    evts_s,
+    cfg::RideConfig,
+)
+    placed = -subtract_to_data(
+        zeros(1, data_length),
+        [(evts_component, reshape(erp, 1, :, 1), range)],
+        cfg.sfreq,
+    )
+    epoched, _ =
+        Unfold.epoch(data = placed, tbl = evts_s, τ = cfg.epoch_range, sfreq = cfg.sfreq)
+    _, epoched = Unfold.drop_missing_epochs(evts_s, epoched)
+    return vec(mean(epoched, dims = 3))
+end
+
+"""
+    postprocess_components(raw_erp, s, r, c, s_sl, r_sl, c_sl, cfg::RideConfig)
+
+Post-processing of the final components like the original RIDE. All vectors have the length of an epoch.
+
+1. All components (`s`, `r`, `c` and the stimulus-locked `s_sl`, `r_sl`, `c_sl`) are baseline corrected with `cfg.baseline_range`
+2. The residue is the ERP minus the sum of the stimulus-locked components.
+3. The S component (and `s_sl`) gets the baseline level of the ERP.
+4. If `cfg.residue_to_c` is set, the residue is added to C (and `c_sl`), which are baseline corrected again. So C absorbs everything
+   S and R do not explain.
+
+# Returns
+- Named tuple `(s, r, c, s_sl, r_sl, c_sl, residue, erp_new)`, `erp_new` is the sum of `s`, `r` and `c`.
+"""
+function postprocess_components(
+    raw_erp::Vector{Float64},
+    s::Vector{Float64},
+    r::Vector{Float64},
+    c::Vector{Float64},
+    s_sl::Vector{Float64},
+    r_sl::Vector{Float64},
+    c_sl::Vector{Float64},
+    cfg::RideConfig,
+)
+    n = length(raw_erp)
+    baseline_samples = nothing
+    if !isnothing(cfg.baseline_range)
+        first_sample =
+            clamp(round(Int, (cfg.baseline_range[1] - cfg.epoch_range[1]) * cfg.sfreq) + 1, 1, n)
+        last_sample =
+            clamp(round(Int, (cfg.baseline_range[2] - cfg.epoch_range[1]) * cfg.sfreq), 1, n)
+        baseline_samples = first_sample:max(first_sample, last_sample)
+    end
+    baseline(x) = isnothing(baseline_samples) ? x : x .- mean(x[baseline_samples])
+
+    s, r, c, s_sl, r_sl, c_sl = baseline.((s, r, c, s_sl, r_sl, c_sl))
+    residue = raw_erp .- (s_sl .+ r_sl .+ c_sl)
+    if !isnothing(baseline_samples)
+        erp_level = mean(raw_erp[baseline_samples])
+        s = s .+ erp_level
+        s_sl = s_sl .+ erp_level
+    end
+    if cfg.residue_to_c
+        c = baseline(c .+ residue)
+        c_sl = baseline(c_sl .+ residue)
+    end
+    return (; s, r, c, s_sl, r_sl, c_sl, residue, erp_new = s .+ r .+ c)
+end
+
+"""
     create_results(evts, raw_erp::Vector, s_erp::Vector, r_erp::Vector, c_erp::Vector, c_latencies_df, cfg::RideConfig)
 
 Create a RideResults object from the given parameters.
 Pads component erps to be the same length as one epoch. Result also includes unpadded versions.
 The S and R component start at the beginning of `s_range` and `r_range` (relative to the S and R event); pass the
 ranges of the components if they differ from the ones in the config (released windows).
+
+If the C events `evts_c` and the length of the continuous data `data_length` are given, the stimulus-locked components and the
+residue are calculated and the components are post-processed with [`postprocess_components`](@ref).
 Changes the c_latencies to be from stimulus onset instead of epoch start.
 
 # Returns
@@ -732,6 +813,9 @@ function create_results(
     cfg::RideConfig;
     s_range = cfg.s_range,
     r_range = cfg.r_range,
+    c_range = c_range_adjusted(cfg.c_range),
+    evts_c = nothing,
+    data_length = nothing,
 )
     evts_s = @subset(evts, :event .== 'S')
     evts_r = @subset(evts, :event .== 'R')
@@ -764,6 +848,31 @@ function create_results(
         c_erp_unpadded = c_erp,
         c_latencies = c_latencies_from_stimulus_onset,
     )
+
+    if !isnothing(evts_c) && !isnothing(data_length)
+        evts_r_epochs = evts_r
+        s_sl = stimulus_locked_component(data_length, evts_s, s_erp, s_range, evts_s, cfg)
+        r_sl = stimulus_locked_component(data_length, evts_r_epochs, r_erp, r_range, evts_s, cfg)
+        c_sl = stimulus_locked_component(data_length, evts_c, c_erp, c_range, evts_s, cfg)
+        processed = postprocess_components(
+            raw_erp,
+            s_erp_padded,
+            r_erp_padded,
+            c_erp_padded,
+            s_sl,
+            r_sl,
+            c_sl,
+            cfg,
+        )
+        result.s_erp = processed.s
+        result.r_erp = processed.r
+        result.c_erp = processed.c
+        result.s_erp_sl = processed.s_sl
+        result.r_erp_sl = processed.r_sl
+        result.c_erp_sl = processed.c_sl
+        result.residue = processed.residue
+        result.erp_new = processed.erp_new
+    end
     return result
 end
 

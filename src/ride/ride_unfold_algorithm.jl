@@ -36,7 +36,8 @@ function ride_algorithm(
     # During the last iteration the original data is used.
     data, raw_data = filter_before(data, cfg)
 
-    data_epoched, evts_s, evts_r, evts, number_epochs = prepare_epoch_info(data, evts, cfg)
+    # the ERP and the components are post-processed relative to the unfiltered data
+    data_epoched, evts_s, evts_r, evts, number_epochs = prepare_epoch_info(raw_data, evts, cfg)
     cfg = clip_r_range(cfg, evts_s, evts_r)
     raw_erp = mean(data_epoched, dims = 3)[:, :, 1]
     ##
@@ -119,7 +120,9 @@ function ride_algorithm(
             r_erp[i, :],
             c_erp[i, :],
             c_latencies_df,
-            cfg,
+            cfg;
+            evts_c = evts_c,
+            data_length = size(raw_data, 2),
         )
         r.interim_results = interim_results[i]
         push!(results, r)

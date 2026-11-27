@@ -1,4 +1,5 @@
 include("../src/ride/ride_shared_methods.jl")
+include("../src/ride/ride_classic_methods.jl")
 
 @testset "ride_shared_methods.jl" begin
 
@@ -698,4 +699,76 @@ end
     @test latencies_converged(df)
     @test !latencies_converged(df; fraction = 1.0)
     @test !latencies_converged(DataFrame(latency = 1:10, fixed = false))
+end
+
+@testset "stimulus_locked_component" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    evts_s = DataFrame(event = 'S', latency = [300, 600])
+    # the component is placed 30 and 50 samples after the stimuli
+    evts_component = DataFrame(event = 'C', latency = [330, 650])
+    sl = stimulus_locked_component(1000, evts_component, [1.0, 2.0, 3.0], [0.0, 0.02], evts_s, cfg)
+    @test length(sl) == 191
+    # epoch sample 31 is the stimulus onset
+    @test sl[61:63] ≈ [0.5, 1.0, 1.5]
+    @test sl[81:83] ≈ [0.5, 1.0, 1.5]
+    @test sum(abs, sl) ≈ 6.0
+end
+
+@testset "postprocess_components" begin
+    function cfg_with(; kwargs...)
+        return RideConfig(;
+            sfreq = 100,
+            s_range = [0, 0.4],
+            r_range = [0, 0.4],
+            c_range = [-0.2, 0.2],
+            c_estimation_range = [0.2, 0.9],
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+            kwargs...,
+        )
+    end
+    rng = MersenneTwister(3)
+    n = 191
+    raw = randn(rng, n) .+ 3
+    s, r, c, s_sl, r_sl, c_sl = [randn(rng, n) for _ = 1:6]
+    bl = 31:50 # 0 to 0.2 s after the stimulus
+    base(x) = x .- mean(x[bl])
+
+    out = postprocess_components(raw, s, r, c, s_sl, r_sl, c_sl, cfg_with())
+    residue = raw .- (base(s_sl) .+ base(r_sl) .+ base(c_sl))
+    @test out.residue ≈ residue
+    @test mean(out.r[bl]) ≈ 0 atol = 1e-10
+    @test out.r ≈ base(r)
+    # S gets the baseline level of the ERP
+    @test mean(out.s[bl]) ≈ mean(raw[bl])
+    @test out.s ≈ base(s) .+ mean(raw[bl])
+    # C absorbs the residue
+    @test out.c ≈ base(base(c) .+ residue)
+    @test mean(out.c[bl]) ≈ 0 atol = 1e-10
+    @test out.erp_new ≈ out.s .+ out.r .+ out.c
+    # the stimulus-locked components explain the ERP (up to a constant)
+    @test std((out.s_sl .+ out.r_sl .+ out.c_sl) .- raw) < 1e-10
+
+    # the residue is only returned
+    out2 = postprocess_components(raw, s, r, c, s_sl, r_sl, c_sl, cfg_with(residue_to_c = false))
+    @test out2.c ≈ base(c)
+    @test out2.c_sl ≈ base(c_sl)
+    @test out2.residue ≈ residue
+
+    # no baseline correction
+    out3 = postprocess_components(raw, s, r, c, s_sl, r_sl, c_sl, cfg_with(baseline_range = nothing))
+    @test out3.s == s
+    @test out3.r == r
+    @test out3.residue ≈ raw .- (s_sl .+ r_sl .+ c_sl)
+    @test out3.c ≈ c .+ out3.residue
+
+    @test_throws AssertionError cfg_with(baseline_range = [0.2, 0.0])
 end

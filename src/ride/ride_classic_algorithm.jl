@@ -65,8 +65,9 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
     # During the last iteration the original data is used.
     data, raw_data = filter_before(data, cfg)
 
+    # the ERP and the components are post-processed relative to the unfiltered data
     data_epoched, evts_s, evts_r, evts, number_epochs =
-        prepare_epoch_info(data, evts, cfg)
+        prepare_epoch_info(raw_data, evts, cfg)
     cfg = clip_r_range(cfg, evts_s, evts_r)
     raw_erp = mean(data_epoched, dims = 3)[:, :, 1]
     interim_results = [Vector{RideResults}() for _ = 1:n_channels]
@@ -111,7 +112,7 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
     c_latencies_df_prev = deepcopy(c_latencies_df)
 
     ## iteration start
-    final_ranges = (s = cfg.s_range, r = cfg.r_range)
+    final_ranges = (s = cfg.s_range, r = cfg.r_range, c = c_range_adjusted(cfg.c_range))
     for iteration = 1:cfg.iteration_limit
         # the last iteration is the final pass, also if (almost) all latencies are fixed
         final = iteration == cfg.iteration_limit || latencies_converged(c_latencies_df)
@@ -227,6 +228,9 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
             cfg;
             s_range = final_ranges.s,
             r_range = final_ranges.r,
+            c_range = final_ranges.c,
+            evts_c = evts_c,
+            data_length = size(raw_data, 2),
         )
         r.interim_results = interim_results[ch]
         push!(results, r)

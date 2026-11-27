@@ -301,7 +301,16 @@ end
     latencies_df = DataFrame(latency = [10, 10], fixed = [false, true])
     # fixed latencies are not updated, all others are set to the maximum of the xcorr
     update_c_latencies!(latencies_df, nothing, nothing, xc, [25, 25], 0, cfg)
-    @test latencies_df.latency == [25, 10]
+    # the latencies are centred on the nominal latency (their differences stay the same)
+    @test diff(latencies_df.latency) == [-15]
+    @test abs(median(latencies_df.latency) - c_nominal_start(cfg)) <= 0.5
+
+    @testset "center_latencies!" begin
+        df = DataFrame(latency = [10, 20, 33], fixed = false)
+        center_latencies!(df, cfg)
+        @test df.latency == [10, 20, 33] .- 20 .+ c_nominal_start(cfg)
+        @test median(df.latency) == c_nominal_start(cfg)
+    end
 end
 
 

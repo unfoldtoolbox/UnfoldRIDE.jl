@@ -460,13 +460,27 @@ end
 
 
 """
+    center_latencies!(latencies_df::DataFrame, cfg::RideConfig)
+
+Shift all latencies so that their median is the nominal C latency ([`c_nominal_start`](@ref)).
+Like the original RIDE this keeps the C latencies relative to the (fixed) position of the C window
+and prevents the whole C component from drifting over the iterations.
+"""
+function center_latencies!(latencies_df::DataFrame, cfg::RideConfig)
+    shift = round(Int, median(latencies_df.latency)) - c_nominal_start(cfg)
+    latencies_df.latency .-= shift
+    return nothing
+end
+
+"""
     update_c_latencies!(latencies_df, latencies_df_prev, latencies_df_prev_prev, xcorr, maxima, onset, cfg::RideConfig)
 
 Update the C latencies from the cross correlation results and apply the enabled heuristics.
 
 The latency of every non-fixed epoch is set to the maximum of its cross correlation. Heuristic 1
 needs the two previous latency tables, heuristics 2 and 3 the previous one. They are skipped if
-the respective tables are `nothing` (first iterations).
+the respective tables are `nothing` (first iterations). Finally the latencies are centred on the nominal
+latency, see [`center_latencies!`](@ref).
 
 # Arguments
 - `latencies_df::DataFrame`: The current latencies DataFrame, updated in place.
@@ -518,6 +532,8 @@ function update_c_latencies!(
             onset = onset,
         )
     end
+
+    center_latencies!(latencies_df, cfg)
     return nothing
 end
 

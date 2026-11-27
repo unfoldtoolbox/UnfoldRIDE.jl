@@ -22,7 +22,10 @@ window, i.e. relative to the stimulus onset) is within this range are considered
 Only used during the UnfoldRIDE algorithm.
 - `epoch_range::Vector{Float64}`: The range of one epoch centered around the stimulus onset.
 - `iteration_limit::Int = 4`: The maximum number of iterations of the RIDE algorithm. This 
-is for the outer decomposition-latency estimation loop.
+is for the outer decomposition-latency estimation loop. The last iteration is the final pass (mean of the original data in
+ClassicMode, final fit without robust solver in UnfoldMode), no latency update and decomposition follows it, so that
+`iteration_limit` decompositions are made in total (before: `iteration_limit` iterations plus an extra final pass). The
+algorithm ends earlier (with the final pass) if at least 99 % of the latencies are fixed.
 - `heuristic1::Bool = true`: A flag to enable/disable heuristic 1. This heursitic ensures a 
 monoton latency evolution.
 - `heuristic2::Bool = true`: A flag to enable/disable heuristic 2. This heuristic randomizes

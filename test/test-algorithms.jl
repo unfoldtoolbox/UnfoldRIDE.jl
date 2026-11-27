@@ -615,3 +615,37 @@ end
     @test released.c_latencies == kept.c_latencies
 end
 
+
+@testset "iteration_limit includes the final pass" begin
+    sim_inputs = simulation_inputs()
+    sim_inputs.noise = PinkNoise(; noiselevel = 1)
+    data, evts, = simulate_default_plus_clean(sim_inputs)
+    evts_without_c = @subset(evts, :event .!= 'C')
+    function ride_cfg(; kwargs...)
+        return RideConfig(;
+            sfreq = 100,
+            s_range = [-0.2, 0.4],
+            r_range = [0, 0.8],
+            c_range = [-0.4, 0.4],
+            c_estimation_range = [0.2, 0.9],
+            xcorr_lowpass = 8.0,
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+            save_interim_results = true,
+            heuristic1 = false, # no latencies are fixed, so the algorithm does not stop early
+            kwargs...,
+        )
+    end
+
+    # ClassicMode: the interim results are the initial state and the result of every iteration before the final pass
+    for limit in (1, 3)
+        r = ride_algorithm(ClassicMode, data, evts_without_c, ride_cfg(iteration_limit = limit))[1]
+        @test length(r.interim_results) == limit
+    end
+
+    # UnfoldMode: one interim result per iteration before the final fit
+    for limit in (1, 3)
+        r = ride_algorithm(UnfoldMode, data, evts_without_c, ride_cfg(iteration_limit = limit))[1][1]
+        @test length(r.interim_results) == limit - 1
+    end
+end

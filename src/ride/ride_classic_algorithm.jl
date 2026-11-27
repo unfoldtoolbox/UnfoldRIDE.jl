@@ -111,7 +111,11 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
     c_latencies_df_prev = deepcopy(c_latencies_df)
 
     ## iteration start
-    for i in range(1, cfg.iteration_limit)
+    final_ranges = (s = cfg.s_range, r = cfg.r_range)
+    for iteration = 1:cfg.iteration_limit
+        # the last iteration is the final pass, also if (almost) all latencies are fixed
+        final = iteration == cfg.iteration_limit || latencies_converged(c_latencies_df)
+
         ## decompose data into S, R and C components using the current C latencies
         decomposed = [
             classic_decomposition(
@@ -124,6 +128,45 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
         ]
         s_erp, r_erp, c_erp = [reduce(vcat, getindex.(decomposed, k)) for k = 1:3]
         ##
+
+        if final
+            ##final pass using the mean instead of median on the original (unfiltered) data
+            if cfg.release_windows_in_final
+                # the windows of the components are released (S and R over the whole epoch, C open to the end of the epoch)
+                final_decomposition = [
+                    classic_final_decomposition(
+                        raw_data[ch:ch, :],
+                        evts_s,
+                        evts_r,
+                        evts_c,
+                        s_erp[ch:ch, :, :],
+                        r_erp[ch:ch, :, :],
+                        cfg,
+                    ) for ch = 1:n_channels
+                ]
+                s_erp, r_erp, c_erp =
+                    [reduce(vcat, getindex.(final_decomposition, k)) for k = 1:3]
+                final_ranges = final_decomposition[1][4]
+            else
+                final_decomposition = [
+                    classic_decomposition(
+                        raw_data[ch:ch, :],
+                        evts_s,
+                        evts_r,
+                        evts_c,
+                        cfg;
+                        start = (s_erp[ch:ch, :, :], r_erp[ch:ch, :, :]),
+                        iterations = 1,
+                        average = mean,
+                        taper = false,
+                    ) for ch = 1:n_channels
+                ]
+                s_erp, r_erp, c_erp =
+                    [reduce(vcat, getindex.(final_decomposition, k)) for k = 1:3]
+            end
+            break
+            ##
+        end
 
         ## update C latencies via pattern matching
         #perform the pattern matching on the data with the S and R components subtracted
@@ -171,41 +214,6 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
             )
         end
     end
-
-    ##last iteration using the mean instead of median on the original (unfiltered) data
-    if cfg.release_windows_in_final
-        # the windows of the components are released (S and R over the whole epoch, C open to the end of the epoch)
-        final = [
-            classic_final_decomposition(
-                raw_data[ch:ch, :],
-                evts_s,
-                evts_r,
-                evts_c,
-                s_erp[ch:ch, :, :],
-                r_erp[ch:ch, :, :],
-                cfg,
-            ) for ch = 1:n_channels
-        ]
-        s_erp, r_erp, c_erp = [reduce(vcat, getindex.(final, k)) for k = 1:3]
-        final_ranges = final[1][4]
-    else
-        decomposed = [
-            classic_decomposition(
-                raw_data[ch:ch, :],
-                evts_s,
-                evts_r,
-                evts_c,
-                cfg;
-                start = (s_erp[ch:ch, :, :], r_erp[ch:ch, :, :]),
-                iterations = 1,
-                average = mean,
-                taper = false,
-            ) for ch = 1:n_channels
-        ]
-        s_erp, r_erp, c_erp = [reduce(vcat, getindex.(decomposed, k)) for k = 1:3]
-        final_ranges = (s = cfg.s_range, r = cfg.r_range)
-    end
-    ##
 
     results = Vector{RideResults}()
     for ch = 1:n_channels

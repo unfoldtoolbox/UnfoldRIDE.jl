@@ -690,3 +690,12 @@ end
     evts_r = DataFrame(event = 'R', latency = [100, 400, 700] .+ [50, 50, 50])
     @test clip_r_range(cfg_long, evts_s, evts_r).r_range[2] ≈ 1.1
 end
+
+@testset "latencies_converged" begin
+    df = DataFrame(latency = 1:100, fixed = vcat(trues(98), falses(2)))
+    @test !latencies_converged(df)
+    df.fixed[99] = true
+    @test latencies_converged(df)
+    @test !latencies_converged(df; fraction = 1.0)
+    @test !latencies_converged(DataFrame(latency = 1:10, fixed = false))
+end

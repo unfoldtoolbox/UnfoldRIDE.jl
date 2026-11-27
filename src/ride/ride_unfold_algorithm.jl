@@ -49,9 +49,32 @@ function ride_algorithm(
     ##
 
     ## iteration start
-    for i in range(1, cfg.iteration_limit)
-        ## decompose data into S, R and C components using the current C latencies
+    s_erp, r_erp, c_erp, model = nothing, nothing, nothing, nothing
+    for iteration = 1:cfg.iteration_limit
+        # the last iteration is the final pass, also if (almost) all latencies are fixed
+        final = iteration == cfg.iteration_limit || latencies_converged(c_latencies_df)
         evts_with_c = sort(vcat(evts, evts_c), [:latency])
+
+        if final
+            # Do a last model fit with the final C latencies to get the final S, R and C ERPs on the original data;
+            # this one should always be done without the robust solver
+            final_fit_keys = (
+                :fit,
+                :contrasts,
+                :eventcolumn,
+                :show_progress,
+                :eventfields,
+                :show_warnings,
+            )
+            final_fit_kwargs = (; (k => v for (k, v) in pairs(kwargs) if k ∈ final_fit_keys)...)
+            @debug "Running final model fit with final C latencies"
+            @debug final_fit_kwargs
+            s_erp, r_erp, c_erp, _, model =
+                unfold_decomposition(raw_data, evts_with_c, cfg; fit_kwargs = final_fit_kwargs)
+            break
+        end
+
+        ## decompose data into S, R and C components using the current C latencies
         s_erp, r_erp, c_erp, residue, model = unfold_decomposition(data, evts_with_c, cfg; fit_kwargs = fit_kwargs, residue_data = raw_data)
         ##
 
@@ -86,22 +109,6 @@ function ride_algorithm(
             )
         end
     end
-
-    # Do a last model fit with the final C latencies to get the final S, R and C ERPs; this one should always be done without the robust solver
-    evts_with_c = sort(vcat(evts, evts_c), [:latency])
-    fit_keys = (
-        :fit,
-        :contrasts,
-        :eventcolumn,
-        :show_progress,
-        :eventfields,
-        :show_warnings,
-    )
-    fit_kwargs = (; (k => v for (k, v) in pairs(kwargs) if k ∈ fit_keys)...)
-    @debug "Running final model fit with final C latencies"
-    @debug fit_kwargs
-    s_erp, r_erp, c_erp, _, model = unfold_decomposition(raw_data, evts_with_c, cfg; fit_kwargs = fit_kwargs)
-
 
     results = Vector{RideResults}()
     for i in axes(data, 1)

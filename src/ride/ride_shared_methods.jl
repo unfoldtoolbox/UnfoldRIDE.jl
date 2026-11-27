@@ -525,6 +525,16 @@ function center_latencies!(latencies_df::DataFrame, cfg::RideConfig)
 end
 
 """
+    latencies_converged(latencies_df::DataFrame; fraction = 0.99)
+
+Whether at least `fraction` of the latencies are fixed (not updated anymore), which ends the iterations of the
+algorithm like in the original RIDE.
+"""
+function latencies_converged(latencies_df::DataFrame; fraction = 0.99)
+    return mean(latencies_df.fixed) >= fraction
+end
+
+"""
     update_c_latencies!(latencies_df, latencies_df_prev, latencies_df_prev_prev, xcorr, maxima, onset, cfg::RideConfig)
 
 Update the C latencies from the cross correlation results and apply the enabled heuristics.

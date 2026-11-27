@@ -71,7 +71,7 @@ The RIDE algorithm implements three heuristics to improve the stability and reli
 ## Filtering
 During the algorithm two filters are applied to the data. By default, both filters are enabled (because they are present in the original Matlab implementation), but both can be disabled.
 
-### `filtering[1]`: 3Hz Low-Pass Filter
+### `filtering[1]`: 5Hz Low-Pass Filter
 - **When applied**: Only during the cross-correlation step
 - **Purpose**: Deals with the intrinsic oscillatory nature of EEG noise (especially alpha waves)
 - **When to disable**: If you suspect the filter is affecting your specific frequency bands of interest

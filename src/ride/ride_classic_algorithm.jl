@@ -108,8 +108,7 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
     end
 
     # the initial estimate counts as history (like in the original RIDE)
-    c_latencies_df_prev_prev = nothing
-    c_latencies_df_prev = deepcopy(c_latencies_df)
+    c_latencies_history = (prev = deepcopy(c_latencies_df), prev_prev = nothing)
 
     ## iteration start
     final_ranges = (s = cfg.s_range, r = cfg.r_range, c = c_range_adjusted(cfg.c_range))
@@ -182,22 +181,17 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
                 cfg.sfreq,
             ) for ch = 1:n_channels
         )
-        xcorr, m, onset = c_pattern_matching(data_subtracted_s_and_r, c_erp[:, :, 1], evts_s, cfg)
         ##
 
         ## update latencies and apply heuristics
-        update_c_latencies!(
+        c_latencies_history = update_latencies_from_residue!(
             c_latencies_df,
-            c_latencies_df_prev,
-            c_latencies_df_prev_prev,
-            xcorr,
-            m,
-            onset,
+            c_latencies_history,
+            data_subtracted_s_and_r,
+            c_erp[:, :, 1],
+            evts_s,
             cfg,
         )
-
-        c_latencies_df_prev_prev = deepcopy(c_latencies_df_prev)
-        c_latencies_df_prev = deepcopy(c_latencies_df)
         evts_c = build_c_evts_table(c_latencies_df, evts_s, cfg)
         ##
 

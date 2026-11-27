@@ -45,8 +45,7 @@ function ride_algorithm(
     ## initial C latency estimation, the same as in ClassicMode
     c_latencies_df = initial_peak_estimation(data, evts_s, cfg)
     evts_c = build_c_evts_table(c_latencies_df, evts_s, cfg)
-    c_latencies_df_prev_prev = nothing
-    c_latencies_df_prev = deepcopy(c_latencies_df)
+    c_latencies_history = (prev = deepcopy(c_latencies_df), prev_prev = nothing)
     ##
 
     ## iteration start
@@ -79,20 +78,15 @@ function ride_algorithm(
         s_erp, r_erp, c_erp, residue, model = unfold_decomposition(data, evts_with_c, cfg; fit_kwargs = fit_kwargs, residue_data = raw_data)
         ##
 
-        ## update C latencies via pattern matching and apply heuristics
-        xcorr, m, onset = c_pattern_matching(residue, c_erp, evts_s, cfg)
-        update_c_latencies!(
+        ## update C latencies via pattern matching and apply heuristics (the same as in ClassicMode)
+        c_latencies_history = update_latencies_from_residue!(
             c_latencies_df,
-            c_latencies_df_prev,
-            c_latencies_df_prev_prev,
-            xcorr,
-            m,
-            onset,
+            c_latencies_history,
+            residue,
+            c_erp,
+            evts_s,
             cfg,
         )
-
-        c_latencies_df_prev_prev = deepcopy(c_latencies_df_prev)
-        c_latencies_df_prev = deepcopy(c_latencies_df)
         evts_c = build_c_evts_table(c_latencies_df, evts_s, cfg)
         ##
 

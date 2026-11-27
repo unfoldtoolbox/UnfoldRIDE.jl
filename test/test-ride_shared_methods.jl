@@ -772,3 +772,55 @@ end
 
     @test_throws AssertionError cfg_with(baseline_range = [0.2, 0.0])
 end
+
+@testset "update_latencies_from_residue!" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        xcorr_lowpass = 8.0,
+    )
+    rng = MersenneTwister(11)
+    n_trials = 25
+    shifts = rand(rng, -15:15, n_trials)
+    epoch_length = 191
+    gap = 200
+    residue = zeros(1, gap + n_trials * (epoch_length + gap))
+    evts = DataFrame(event = Char[], latency = Int[])
+    for t = 1:n_trials
+        epoch_start = gap + (t - 1) * (epoch_length + gap) + 1
+        bump = [exp(-((i - (86 + shifts[t])) / 8)^2) for i = 1:epoch_length]
+        residue[1, epoch_start:(epoch_start+epoch_length-1)] = bump .+ 0.02 .* randn(rng, epoch_length)
+        push!(evts, (event = 'S', latency = epoch_start + 30))
+    end
+    c_erp = reshape([exp(-((i - 21) / 8)^2) for i = 1:41], 1, :)
+
+    latencies_df = DataFrame(
+        latency = fill(c_nominal_start(cfg), n_trials),
+        fixed = false,
+        correlation = -Inf,
+    )
+    initial = deepcopy(latencies_df)
+    history = (prev = deepcopy(latencies_df), prev_prev = nothing)
+
+    history = update_latencies_from_residue!(latencies_df, history, residue, c_erp, evts, cfg)
+    # the latencies follow the shifts (relative to their median)
+    @test mean(abs.((latencies_df.latency .- median(latencies_df.latency)) .- (shifts .- median(shifts)))) < 3
+    # the history contains the updated latencies and the initial estimate
+    @test history.prev == latencies_df
+    @test history.prev !== latencies_df
+    @test history.prev_prev == initial
+    @test all(0.1 .< latencies_df.correlation .<= 1)
+    first_update = deepcopy(latencies_df)
+
+    history = update_latencies_from_residue!(latencies_df, history, residue, c_erp, evts, cfg)
+    @test history.prev_prev == first_update
+    @test history.prev == latencies_df
+    # the same data and template do not change the latencies anymore, so heuristic 1 fixes them
+    @test latencies_df.latency == first_update.latency
+    @test all(latencies_df.fixed)
+end

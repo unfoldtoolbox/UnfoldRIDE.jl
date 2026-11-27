@@ -653,6 +653,46 @@ function heuristic4_require_improved_correlation!(
 end
 
 """
+    update_latencies_from_residue!(c_latencies_df, history, residue, c_erp, evts_s, cfg::RideConfig)
+
+One latency update of the outer loop, the same for ClassicMode and UnfoldMode: The C component is cross correlated with the
+residue ([`c_pattern_matching`](@ref)), the latencies are updated and the heuristics are applied ([`update_c_latencies!`](@ref)).
+Only the decomposition that provides `residue` and `c_erp` differs between the modes.
+
+# Arguments
+- `c_latencies_df::DataFrame`: The current latencies, updated in place.
+- `history`: Named tuple `(prev, prev_prev)` with the latencies of the previous two updates (`nothing` if there is none). At the
+    start `prev` is the initial estimate (a copy of `c_latencies_df`) and `prev_prev` is `nothing`.
+- `residue::Matrix{Float64}`: Continuous residue (data minus S and R) of shape (channels, samples).
+- `c_erp::Matrix{Float64}`: The C component of shape (channels, samples).
+- `evts_s`: The S events.
+- `cfg::RideConfig`: Configuration for the RIDE algorithm.
+
+# Returns
+- The updated `history`.
+"""
+function update_latencies_from_residue!(
+    c_latencies_df::DataFrame,
+    history,
+    residue::Matrix{Float64},
+    c_erp::Matrix{Float64},
+    evts_s,
+    cfg::RideConfig,
+)
+    xcorr, maxima, onset = c_pattern_matching(residue, c_erp, evts_s, cfg)
+    update_c_latencies!(
+        c_latencies_df,
+        history.prev,
+        history.prev_prev,
+        xcorr,
+        maxima,
+        onset,
+        cfg,
+    )
+    return (prev = deepcopy(c_latencies_df), prev_prev = history.prev)
+end
+
+"""
     dspfilter(signal_to_filter::AbstractVector{<:Real}, filter_at::Real, sampling_rate::Real)
 
 Filter the given signal with a lowpass filter at the given frequency and sampling rate.

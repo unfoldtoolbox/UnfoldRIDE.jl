@@ -29,9 +29,7 @@ begin
 end
 
 # ╔═╡ 6ae058bf-264c-4044-a1e8-f5ad20a95196
-Pkg.add([
-        Pkg.PackageSpec(url="https://github.com/unfoldtoolbox/UnfoldRIDE.jl", rev="tukey+filtering"),
-        ])
+Pkg.develop(path = joinpath(@__DIR__, ".."))  # use the local checkout of UnfoldRIDE, not a GitHub revision
 
 # ╔═╡ 03e87633-ac93-47a2-aeaa-88f78076d8ac
 begin
@@ -78,7 +76,7 @@ function import_data_from_hdf5(file_path, channel)
     end
     s =
         Vector(1:length(rt)) .* (offset + size(import_data, 1)) .- size(import_data, 1) .+
-        50
+        51 # time 0 is the 51st sample of an epoch (-100 ms at 2 ms sampling)
     rt = Int.(round.(rt ./ 2))
     rt = rt .+ s
     evts = DataFrame()
@@ -116,7 +114,7 @@ md"""
 cfg = RideConfig(
         sfreq = 500,
         s_range = [0, 0.5],
-        r_range = [-0.3, 0.4],
+        r_range = [-0.3, 0.3], # as in the MATLAB example (MATLAB_RIDE_single_subject.m)
         c_range = [-0.300, 0.700],
         c_estimation_range = [0.1, 0.900],
         tukey_window = [0.200, 0.800],

@@ -98,8 +98,44 @@ include("../src/ride/ride_shared_methods.jl")
 
         #check that latencies_df.latency was randomized during the heuristic
         @test latencies_df.latency != xc_values
-        #after randomization, the latency should be fixed
-        @test latencies_df.fixed == [true, false]
+        #the randomized latency is not fixed (it can change in the next iteration)
+        @test latencies_df.fixed == [false, false]
+        #the epoch with a peak keeps its latency
+        @test latencies_df.latency[2] == xc_values[2]
+    end
+
+    @testset "heuristic2 distribution" begin
+        # many epochs with a peak at a latency of ~50 and some without any peak
+        rng = MersenneTwister(1)
+        xc_peak = [vcat(zeros(30), hanning(40), zeros(30)) for _ = 1:50]
+        xc_convex = [hanning(100) .* -1 for _ = 1:20]
+        xc = vcat(xc_peak, xc_convex)
+        latencies = vcat(round.(Int, 50 .+ 5 .* randn(rng, 50)), zeros(Int, 20))
+        df = DataFrame(latency = copy(latencies), fixed = false)
+        df_old = DataFrame(latency = copy(latencies), fixed = false)
+        heuristic2_randomize_latency_on_convex_xcorr!(df, df_old, xc, MersenneTwister(2))
+        random = df.latency[51:70]
+        @test df.latency[1:50] == latencies[1:50]
+        @test all(.!df.fixed)
+        # drawn around the median of the epochs with a peak, with their standard deviation
+        @test abs(median(random) - median(latencies[1:50])) < 5
+        @test 0 < std(random) < 3 * std(latencies[1:50])
+
+        # the random latencies are kept in the range covered by the cross correlation
+        df = DataFrame(latency = copy(latencies), fixed = false)
+        heuristic2_randomize_latency_on_convex_xcorr!(
+            df,
+            df_old,
+            xc,
+            MersenneTwister(2);
+            onset = 100,
+        )
+        @test all(df.latency[51:70] .<= 0)
+
+        # already fixed latencies are not touched
+        df = DataFrame(latency = copy(latencies), fixed = vcat(falses(50), trues(20)))
+        heuristic2_randomize_latency_on_convex_xcorr!(df, df_old, xc, MersenneTwister(2))
+        @test df.latency == latencies
     end
 
     ## test heuristic3

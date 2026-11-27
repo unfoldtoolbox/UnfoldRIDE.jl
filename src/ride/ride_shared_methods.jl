@@ -270,29 +270,30 @@ function woody_latency_estimation(data_epoched::Array{Float64,3}, cfg::RideConfi
         curves[t] = detrend_linear(curve, cfg.taper_fraction)
     end
 
-    # peak nearest to the zero lag; random lag if there is no peak
+    # peak nearest to the zero lag (heuristic 3 with all peaks competing), random latency if there is no peak (heuristic 2)
     zero_lag = max_lag + 1
-    lags = zeros(Int, n_trials)
-    has_peak = falses(n_trials)
-    for t = 1:n_trials
-        peaks = findmaxima(curves[t]).indices
-        if !isempty(peaks)
-            lags[t] = peaks[argmin(abs.(peaks .- zero_lag))] - zero_lag
-            has_peak[t] = true
-        end
-    end
-    standard_deviation = count(has_peak) > 1 ? std(lags[has_peak]) : 0.0
-    for t in findall(.!has_peak)
-        lags[t] = clamp(
-            round(Int, standard_deviation * randn(cfg.heuristic2_rng)),
-            -max_lag,
-            max_lag,
-        )
-    end
+    nominal = c_nominal_start(cfg)
+    onset = zero_lag - nominal
+    latencies_df = DataFrame(latency = [findmax(c)[2] - onset for c in curves], fixed = false)
+    latencies_df_nominal = DataFrame(latency = fill(nominal, n_trials), fixed = false)
+    heuristic3_pick_closest_xcorr_peak!(
+        latencies_df,
+        latencies_df_nominal,
+        curves;
+        equality_threshold = 0.0,
+        onset = onset,
+    )
+    heuristic2_randomize_latency_on_convex_xcorr!(
+        latencies_df,
+        latencies_df_nominal,
+        curves,
+        cfg.heuristic2_rng;
+        onset = onset,
+    )
 
-    # centre the lags on their median
-    lags .-= round(Int, median(lags))
-    return DataFrame(latency = c_nominal_start(cfg) .+ lags, fixed = false)
+    # centre the latencies on the nominal latency
+    center_latencies!(latencies_df, cfg)
+    return latencies_df
 end
 
 """
@@ -364,47 +365,55 @@ function heuristic1_monoton_latency_changes!(
 end
 
 """
-    heuristic2_randomize_latency_on_convex_xcorr!(latencies_df, latencies_df_old, xcorr, rng = MersenneTwister(1234),)
+    heuristic2_randomize_latency_on_convex_xcorr!(latencies_df, latencies_df_old, xcorr, rng = MersenneTwister(1234); onset = nothing)
 
 Assure that the cross correlation is not convex, randomize the latency if it is.
 
 Check if the cross correlation is convex by searching for peaks in the cross correlation.
-When no peak is found, the xcorrelation is considered convex and 
-the latency is randomized with a gaussian distribution over the previous latencies.
+When no peak is found, the cross correlation is considered convex and the latency is drawn from a gaussian
+distribution around the median of the latencies of the epochs that do have a peak, with the standard deviation of
+these latencies (like the original RIDE). The latency is not fixed, so it can still change in the next iteration.
 
 # Arguments
 - `latencies_df::DataFrame`: The current latencies DataFrame.
-- `latencies_df_old::DataFrame`: The previous latencies DataFrame. 
-    Used to calculate the gaussian distribution for the randomization.
+- `latencies_df_old::DataFrame`: The previous latencies DataFrame. Only used if fewer than two epochs
+    have a peak, then the median and standard deviation of the previous latencies are used.
 - `xcorr::Vector{Vector{Float64}}`: Cross correlation results for every epoch.
 
 # Keyword arguments
 - `rng::AbstractRNG = MersenneTwister(1234)`: RNG used for random latency generation.
+- `onset::Union{Nothing,Int} = nothing`: Onset of the kernel used in the cross correlation. If given, the random
+    latencies are kept in the range of latencies covered by the cross correlation.
 """
 function heuristic2_randomize_latency_on_convex_xcorr!(
     latencies_df::DataFrame,
     latencies_df_old::DataFrame,
     xcorr::Vector{Vector{Float64}},
-    rng::AbstractRNG = MersenneTwister(1234),
+    rng::AbstractRNG = MersenneTwister(1234);
+    onset::Union{Nothing,Int} = nothing,
 )
     @assert size(latencies_df, 1) == size(xcorr, 1) "latencies_df and xcorr must have the same size"
-    ##you cannot calculate a standard deviation with less than 2 values
-    standard_deviation = std(latencies_df_old.latency)
-    if (isnan(standard_deviation))
-        standard_deviation = 1
+    convex = [isempty(findmaxima(x).indices) for x in xcorr]
+    active = .!latencies_df.fixed
+    with_peak = active .& .!convex
+    if count(with_peak) > 1
+        standard_deviation = std(latencies_df.latency[with_peak])
+        centre = median(latencies_df.latency[with_peak])
+    else
+        ##you cannot calculate a standard deviation with less than 2 values
+        standard_deviation = std(latencies_df_old.latency)
+        if isnan(standard_deviation)
+            standard_deviation = 1
+        end
+        centre = median(latencies_df_old.latency)
     end
-    normal_distribution = Normal(mean(latencies_df_old.latency), standard_deviation)
-    for (i, row) in enumerate(eachrow(latencies_df))
-        if row.fixed
-            continue
+    for i in findall(active .& convex)
+        latency = round(Int, centre + standard_deviation * randn(rng))
+        if !isnothing(onset)
+            latency = clamp(latency, 1 - onset, length(xcorr[i]) - onset)
         end
-        maxima = findmaxima(xcorr[i])
-        maxima_length = length(maxima.indices)
-        if maxima_length == 0
-            row.latency = round(Int, rand(rng, normal_distribution))
-            row.fixed = true
-            @debug "heuristic2 randomized latency for epoch $i"
-        end
+        latencies_df.latency[i] = latency
+        @debug "heuristic2 randomized latency for epoch $i"
     end
 end
 
@@ -528,7 +537,8 @@ function update_c_latencies!(
             latencies_df,
             latencies_df_prev,
             xcorr,
-            cfg.heuristic2_rng,
+            cfg.heuristic2_rng;
+            onset = onset,
         )
     end
 

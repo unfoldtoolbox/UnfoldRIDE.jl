@@ -652,3 +652,41 @@ end
         @test all(maximum.(xc) .<= 1.01)
     end
 end
+
+@testset "clip_r_range" begin
+    function cfg_with(; kwargs...)
+        return RideConfig(;
+            sfreq = 100,
+            s_range = [0, 0.4],
+            r_range = [-0.3, 0.3],
+            c_range = [-0.2, 0.2],
+            c_estimation_range = [0.2, 0.9],
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+            kwargs...,
+        )
+    end
+    evts_s = DataFrame(event = 'S', latency = [100, 400, 700])
+    # median reaction time 0.5 s: the R window starts 0.2 s after the stimulus, nothing to limit
+    evts_r = DataFrame(event = 'R', latency = [100, 400, 700] .+ [40, 50, 60])
+    cfg = cfg_with()
+    @test cfg.r_min_onset == 0.2
+    @test clip_r_range(cfg, evts_s, evts_r).r_range == [-0.3, 0.3]
+
+    # median reaction time 0.3 s: the window would start at 0 s, but may not start before 0.2 s
+    evts_r = DataFrame(event = 'R', latency = [100, 400, 700] .+ [20, 30, 40])
+    clipped = clip_r_range(cfg, evts_s, evts_r)
+    @test clipped.r_range[1] ≈ -0.1
+    @test clipped.r_range[2] == 0.3
+    @test cfg.r_range == [-0.3, 0.3] # the config is not changed
+    # other settings are kept
+    @test clipped.sfreq == cfg.sfreq && clipped.epoch_range == cfg.epoch_range
+
+    # disabled
+    @test clip_r_range(cfg_with(r_min_onset = nothing), evts_s, evts_r).r_range == [-0.3, 0.3]
+
+    # the end of the window is limited to the epoch end (1.6 s) in any case
+    cfg_long = cfg_with(r_range = [-0.3, 2.0], r_min_onset = nothing)
+    evts_r = DataFrame(event = 'R', latency = [100, 400, 700] .+ [50, 50, 50])
+    @test clip_r_range(cfg_long, evts_s, evts_r).r_range[2] ≈ 1.1
+end

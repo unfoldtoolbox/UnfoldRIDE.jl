@@ -67,6 +67,7 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
 
     data_epoched, evts_s, evts_r, evts, number_epochs =
         prepare_epoch_info(data, evts, cfg)
+    cfg = clip_r_range(cfg, evts_s, evts_r)
     raw_erp = mean(data_epoched, dims = 3)[:, :, 1]
     interim_results = [Vector{RideResults}() for _ = 1:n_channels]
     ##

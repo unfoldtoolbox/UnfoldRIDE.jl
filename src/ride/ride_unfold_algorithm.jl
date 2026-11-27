@@ -37,6 +37,7 @@ function ride_algorithm(
     data, raw_data = filter_before(data, cfg)
 
     data_epoched, evts_s, evts_r, evts, number_epochs = prepare_epoch_info(data, evts, cfg)
+    cfg = clip_r_range(cfg, evts_s, evts_r)
     raw_erp = mean(data_epoched, dims = 3)[:, :, 1]
     ##
 

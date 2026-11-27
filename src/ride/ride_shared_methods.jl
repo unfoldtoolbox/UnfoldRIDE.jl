@@ -301,6 +301,30 @@ function woody_latency_estimation(data_epoched::Array{Float64,3}, cfg::RideConfi
 end
 
 """
+    clip_r_range(cfg::RideConfig, evts_s, evts_r)
+
+Limit the R window like the original RIDE: At the median reaction time the window may not start earlier than
+`cfg.r_min_onset` after the stimulus onset and may not end later than the end of the epoch.
+
+# Returns
+- `cfg::RideConfig`: A copy of `cfg` with the adapted `r_range` (`cfg` itself if nothing had to be changed).
+"""
+function clip_r_range(cfg::RideConfig, evts_s, evts_r)
+    median_reaction_time = median(evts_r.latency .- evts_s.latency) / cfg.sfreq
+    r_start = cfg.r_range[1]
+    if !isnothing(cfg.r_min_onset)
+        r_start = max(r_start, cfg.r_min_onset - median_reaction_time)
+    end
+    r_end = min(cfg.r_range[2], cfg.epoch_range[2] - median_reaction_time)
+    @assert r_start < r_end "The R window ([$r_start, $r_end] s relative to the reaction) is empty after limiting it to [$(cfg.r_min_onset), $(cfg.epoch_range[2])] s after the stimulus"
+    if [r_start, r_end] == cfg.r_range
+        return cfg
+    end
+    @debug "R range limited to [$r_start, $r_end]"
+    return reconstruct(cfg, r_range = [r_start, r_end])
+end
+
+"""
     c_range_adjusted(c_range::Vector{Float64})
 
 Helper Function to adjust the c_range to be from 0 to the difference of the original c_range.

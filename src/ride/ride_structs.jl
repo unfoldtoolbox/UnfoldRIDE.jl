@@ -45,6 +45,10 @@ latency. The latencies are centred on their median. `:peak` picks the maximum ab
 initial latency estimation and the pattern matching (applied if `filtering[1]` is true).
 - `taper_fraction::Float64 = 0.2`: Fraction of a window at each edge that is used for linear detrending and
 tapered with a Tukey window (alpha = 2 * `taper_fraction`).
+- `r_min_onset::Union{Nothing,Float64} = 0.2`: The earliest start of the R component window relative to the stimulus
+onset (in seconds, at the median reaction time). `r_range` is shortened accordingly if the R window would start earlier,
+like in the original RIDE (`rwd`). The end of the window is always limited to the end of the epoch. `nothing` only
+limits the window to the epoch.
 - `save_interim_results::Bool = false`: A flag to enable/disable saving the interim results of
 each iteration of the RIDE algorithm.
 
@@ -89,6 +93,7 @@ cfg = RideConfig(
     initial_latency_method::Symbol = :woody
     xcorr_lowpass::Float64 = 4.0
     taper_fraction::Float64 = 0.2
+    r_min_onset::Union{Nothing,Float64} = 0.2
     save_interim_results::Bool = false
     @assert initial_latency_method in (:woody, :peak) "initial_latency_method must be :woody or :peak"
     @assert 0 <= taper_fraction < 0.5 "taper_fraction must be in [0, 0.5)"

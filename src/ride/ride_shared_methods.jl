@@ -325,6 +325,15 @@ function clip_r_range(cfg::RideConfig, evts_s, evts_r)
 end
 
 """
+    window_length(range, sfreq)
+
+Number of samples of a window with the given `range` (in seconds) as cut by `Unfold.epoch`.
+"""
+function window_length(range, sfreq)
+    return round(Int, range[2] * sfreq) - round(Int, range[1] * sfreq) + 1
+end
+
+"""
     c_range_adjusted(c_range::Vector{Float64})
 
 Helper Function to adjust the c_range to be from 0 to the difference of the original c_range.

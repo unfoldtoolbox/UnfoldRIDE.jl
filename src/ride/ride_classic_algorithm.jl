@@ -119,8 +119,6 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
                 evts_s,
                 evts_r,
                 evts_c,
-                s_erp[ch:ch, :, :],
-                r_erp[ch:ch, :, :],
                 cfg,
             ) for ch = 1:n_channels
         ]
@@ -181,9 +179,8 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
             evts_s,
             evts_r,
             evts_c,
-            s_erp[ch:ch, :, :],
-            r_erp[ch:ch, :, :],
             cfg;
+            start = (s_erp[ch:ch, :, :], r_erp[ch:ch, :, :]),
             iterations = 1,
             average = mean,
         ) for ch = 1:n_channels

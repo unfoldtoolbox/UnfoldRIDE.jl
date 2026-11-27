@@ -37,20 +37,23 @@ end
 
 
 """
-    classic_decomposition(data, evts_s, evts_r, evts_c, s_erp, r_erp, cfg; iterations = 25, average = median)
+    classic_decomposition(data, evts_s, evts_r, evts_c, cfg; iterations = 25, average = median, start = nothing)
 
 Decompose the data of a single channel into the S, R and C component by alternately estimating
 each component from the data minus the other two.
 
+The estimation starts from zero components (as the original RIDE does in every outer iteration), so the result
+only depends on the C latencies and not on the components of the previous iteration.
+
 # Arguments
 - `data::Matrix`: Continuous data of shape (1, samples).
 - `evts_s`, `evts_r`, `evts_c`: Event tables of the S, R and C events. C latencies are the window onsets.
-- `s_erp`, `r_erp`: Current estimates of the S and R component, shape (1, samples, 1).
 - `cfg::RideConfig`: Configuration for the RIDE algorithm.
 
 # Keyword arguments
 - `iterations::Int = 25`: Number of alternating estimation rounds.
 - `average = median`: Function (`median` or `mean`) used to combine the epochs of a component, called with `dims = 3`.
+- `start = nothing`: Tuple `(s_erp, r_erp)` of components to start from instead of zeros.
 
 # Returns
 - `s_erp`, `r_erp`, `c_erp`: The components, shape (1, samples, 1).
@@ -60,14 +63,19 @@ function classic_decomposition(
     evts_s,
     evts_r,
     evts_c,
-    s_erp,
-    r_erp,
     cfg::RideConfig;
     iterations::Int = 25,
     average = median,
+    start = nothing,
 )
     c_range_adj = c_range_adjusted(cfg.c_range)
-    c_erp = nothing
+    c_erp = zeros(1, window_length(c_range_adj, cfg.sfreq), 1)
+    if isnothing(start)
+        s_erp = zeros(1, window_length(cfg.s_range, cfg.sfreq), 1)
+        r_erp = zeros(1, window_length(cfg.r_range, cfg.sfreq), 1)
+    else
+        s_erp, r_erp = start
+    end
     for _ = 1:iterations
         #calculate erp of C by subtracting S and R from the data
         data_subtracted_s_and_r = subtract_to_data_epoched(

@@ -355,3 +355,67 @@ end
         UnfoldRIDE.unfold_decomposition(d, evts, cfg; fit_kwargs = (;), residue_data = d .+ 1)
     @test residue_other ≈ residue .+ 1
 end
+
+# continuous data with S, R and C components with known shapes and latencies
+function synthetic_ride_data(; n_trials = 60, noise = 0.0, rng = MersenneTwister(5))
+    spacing = 400
+    s_shape = [sin(π * i / 40)^2 for i = 0:40]               # s_range [0, 0.4]
+    r_shape = [exp(-((i - 20) / 6)^2) for i = 0:40]          # r_range [0, 0.4]
+    c_shape = [0.8 * exp(-((i - 40) / 10)^2) for i = 0:80]   # c_range [-0.4, 0.4]
+    data = zeros(1, 100 + n_trials * spacing)
+    evts_s = DataFrame(event = Char[], latency = Int[])
+    evts_r = DataFrame(event = Char[], latency = Int[])
+    evts_c = DataFrame(event = Char[], latency = Int[])
+    for t = 1:n_trials
+        s = 100 + (t - 1) * spacing + 1
+        r = s + 100 + rand(rng, 0:60)
+        c = s + 30 + rand(rng, 0:60) # onset of the C window
+        data[1, s:(s+40)] .+= s_shape
+        data[1, r:(r+40)] .+= r_shape
+        data[1, c:(c+80)] .+= c_shape
+        push!(evts_s, (event = 'S', latency = s))
+        push!(evts_r, (event = 'R', latency = r))
+        push!(evts_c, (event = 'C', latency = c))
+    end
+    data .+= noise .* randn(rng, size(data))
+    return data, evts_s, evts_r, evts_c, (s_shape, r_shape, c_shape)
+end
+
+@testset "classic decomposition" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    data, evts_s, evts_r, evts_c, (s_shape, r_shape, c_shape) = synthetic_ride_data()
+
+    s_erp, r_erp, c_erp = UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
+    @test size(s_erp) == (1, 41, 1)
+    @test size(r_erp) == (1, 41, 1)
+    @test size(c_erp) == (1, 81, 1)
+    # the components are recovered
+    @test cor(vec(s_erp), s_shape) > 0.95
+    @test cor(vec(r_erp), r_shape) > 0.95
+    @test cor(vec(c_erp), c_shape) > 0.95
+
+    # the decomposition always starts with zero components: only the latencies matter
+    s_erp2, r_erp2, c_erp2 = UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
+    @test (s_erp, r_erp, c_erp) == (s_erp2, r_erp2, c_erp2)
+    # a start can be given
+    s_erp3, r_erp3, c_erp3 = UnfoldRIDE.classic_decomposition(
+        data,
+        evts_s,
+        evts_r,
+        evts_c,
+        cfg;
+        start = (s_erp, r_erp),
+        iterations = 1,
+        average = mean,
+    )
+    @test cor(vec(c_erp3), c_shape) > 0.95
+end
+

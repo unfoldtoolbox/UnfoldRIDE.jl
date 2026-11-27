@@ -328,3 +328,25 @@ end
     @test length(single.c_latencies) == length(results[1].c_latencies)
     @test cor(single.c_latencies, results[1].c_latencies) > 0.5
 end
+
+
+@testset "unfold residue is calculated from the given data" begin
+    sim_inputs = simulation_inputs()
+    sim_inputs.noise = PinkNoise(; noiselevel = 1)
+    data, evts, = simulate_default_plus_clean(sim_inputs)
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [-0.2, 0.4],
+        r_range = [0, 0.8],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    d = reshape(data, 1, :)
+    # the model is fitted on `d`, the residue of S and R can be taken from other (e.g. unfiltered) data
+    _, _, _, residue, _ = UnfoldRIDE.unfold_decomposition(d, evts, cfg; fit_kwargs = (;))
+    _, _, _, residue_other, _ =
+        UnfoldRIDE.unfold_decomposition(d, evts, cfg; fit_kwargs = (;), residue_data = d .+ 1)
+    @test residue_other ≈ residue .+ 1
+end

@@ -130,7 +130,7 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
         data_subtracted_s_and_r = reduce(
             vcat,
             subtract_to_data(
-                data[ch:ch, :],
+                raw_data[ch:ch, :],
                 [
                     (evts_s, s_erp[ch:ch, :, :], cfg.s_range),
                     (evts_r, r_erp[ch:ch, :, :], cfg.r_range),

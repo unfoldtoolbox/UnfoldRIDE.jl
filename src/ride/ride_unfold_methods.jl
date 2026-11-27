@@ -34,7 +34,21 @@ function unfold_pattern_matching(
     return findxcorrpeak(data_residuals_epoched, c_erp)
 end
 
-function unfold_decomposition(data, evts_with_c, cfg; fit_kwargs)
+"""
+    unfold_decomposition(data, evts_with_c, cfg; fit_kwargs, residue_data = data)
+
+Fit the S, R and C components with an Unfold model on `data` (channels, samples).
+
+# Keyword arguments
+- `fit_kwargs`: keyword arguments passed to `fit`.
+- `residue_data = data`: The data the returned residue is calculated from (this residue is the residue of S and R
+  only, C is not subtracted). The residue is used for the C latency estimation, which uses the unfiltered data like
+  the original RIDE; the model itself is fitted on `data`.
+
+# Returns
+- `s_erp`, `r_erp`, `c_erp`, `residue`, `model`
+"""
+function unfold_decomposition(data, evts_with_c, cfg; fit_kwargs, residue_data = data)
     #unfold deconvolution; TODO: make the fit more general, i.e. let the user provide the model structure
     m = fit(
         UnfoldModel,
@@ -57,7 +71,7 @@ function unfold_decomposition(data, evts_with_c, cfg; fit_kwargs)
     c_erp = erps['C']
 
     yhat = predict(m, exclude_basis = 'C', overlap = true)
-    y = data
+    y = residue_data
     residuals_without_SR = Unfold._residuals(UnfoldModel, yhat, y)
 
     return s_erp, r_erp, c_erp, residuals_without_SR, m

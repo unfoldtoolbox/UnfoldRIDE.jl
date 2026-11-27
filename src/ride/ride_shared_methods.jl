@@ -31,7 +31,7 @@ function findxcorrpeak(
 end
 
 """
-    findxcorrpeak(data::Array{Float64,3}, kernel::Matrix{Float64}; window = false, normalized = false, lags = nothing, curve_filter = identity)
+    findxcorrpeak(data::Array{Float64,3}, kernel::Matrix{Float64}; window = false, normalized = false, lags = nothing, curve_filter = identity, filter_lags = nothing)
 
 Multichannel version of `findxcorrpeak`: The cross correlation is calculated for every
 channel and epoch and then averaged over the channels, so that one latency per epoch is
@@ -50,6 +50,9 @@ found for all channels.
     All possible latencies if `nothing`.
 - `curve_filter = identity`: Function applied to the channel-averaged cross correlation curve of every epoch
     (e.g. a low-pass filter) before the latency range is selected.
+- `filter_lags = nothing`: Range of latencies of the cross correlation curve `curve_filter` is applied to (the part of the
+    curve that is filtered and then searched, e.g. the central part of the curve like the original RIDE does). The whole
+    curve if `nothing`. `lags` is limited to this range.
 
 # Returns
 - `xc::Vector{Vector{Float64}}` : Channel-averaged cross correlation result per epoch, only the part within `lags`.
@@ -63,6 +66,7 @@ function findxcorrpeak(
     normalized::Bool = false,
     lags::Union{Nothing,UnitRange{Int}} = nothing,
     curve_filter = identity,
+    filter_lags::Union{Nothing,UnitRange{Int}} = nothing,
 )
     n_channels, n_samples, n_epochs = size(data)
     @assert n_channels == size(kernel, 1) "data and kernel must have the same number of channels"
@@ -74,10 +78,13 @@ function findxcorrpeak(
     kernel_norms = vec(sqrt.(sum(abs2, weightedkernel, dims = 2)))
 
     # all possible latencies are -(kernel_length-1):(n_samples-1); xc index = latency + kernel_length
-    first_lag = isnothing(lags) ? -(kernel_length - 1) : max(first(lags), -(kernel_length - 1))
-    last_lag = isnothing(lags) ? n_samples - 1 : min(last(lags), n_samples - 1)
+    filter_first = isnothing(filter_lags) ? -(kernel_length - 1) : max(first(filter_lags), -(kernel_length - 1))
+    filter_last = isnothing(filter_lags) ? n_samples - 1 : min(last(filter_lags), n_samples - 1)
+    first_lag = isnothing(lags) ? filter_first : max(first(lags), filter_first)
+    last_lag = isnothing(lags) ? filter_last : min(last(lags), filter_last)
     @assert first_lag <= last_lag "The latency range does not overlap with the epoch"
-    selected = (first_lag+kernel_length):(last_lag+kernel_length)
+    filtered_part = (filter_first+kernel_length):(filter_last+kernel_length)
+    selected = (first_lag-filter_first+1):(last_lag-filter_first+1)
 
     xc = Vector{Vector{Float64}}(undef, n_epochs)
     for e = 1:n_epochs
@@ -93,7 +100,7 @@ function findxcorrpeak(
                 full .+= xcorr(x, weightedkernel[c, :]; padmode = :none)
             end
         end
-        xc[e] = curve_filter(full ./ n_channels)[selected]
+        xc[e] = curve_filter(full[filtered_part] ./ n_channels)[selected]
     end
     onset::Int = 1 - first_lag
     maxima::Vector{Int} = [findmax(x)[2] for x in xc] .- onset
@@ -1061,7 +1068,8 @@ the pattern matching of the original RIDE.
 The residue is epoched (S events), and if `cfg.filtering[1]` is set, low-pass filtered (`cfg.xcorr_lowpass`),
 like the C component, which is used as template. Every epoch is linearly detrended over the window the
 C component is expected in (so that drifts do not influence the latency) and cross-correlated with the template
-(mean removed, normalised). The curves are averaged over channels, low-passed (`cfg.filtering[1]`) and detrended.
+(mean removed, normalised). The curves are averaged over channels and the central part of the curve (the latencies up to half an
+epoch length around the expected C latency, as in the original RIDE) is low-passed (`cfg.filtering[1]`) and detrended.
 Only latencies for which the C onset is within `cfg.tukey_window` are considered.
 
 # Arguments
@@ -1117,6 +1125,7 @@ function c_pattern_matching(
         normalized = true,
         lags = c_search_range(cfg),
         curve_filter = curve_filter,
+        filter_lags = (expected_start-n_samples÷2):(expected_start+n_samples÷2),
     )
 end
 

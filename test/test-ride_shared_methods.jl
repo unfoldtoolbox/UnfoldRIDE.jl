@@ -838,3 +838,28 @@ end
     @test lowpass_filter(fill(2.0, 100), 4, sfreq) ≈ fill(2.0, 100)
     @test_throws AssertionError lowpass_filter(randn(10), 300, sfreq)
 end
+
+@testset "findxcorrpeak filter_lags" begin
+    kernel = reshape(hanning(20), 1, :)
+    x = zeros(120)
+    x[41:60] = hanning(20)
+    data = reshape(x, 1, :, 1)
+
+    # the curve filter (here: subtract the mean) is only applied to the part of the curve given by filter_lags
+    curve_filter = c -> c .- mean(c)
+    xc_part, m_part, onset_part =
+        findxcorrpeak(data, kernel; curve_filter = curve_filter, filter_lags = 20:60)
+    @test length(xc_part[1]) == 41
+    @test onset_part == 1 - 20
+    @test m_part == [40]
+    xc_raw = findxcorrpeak(data, kernel)[1][1]
+    part = xc_raw[(20+20):(60+20)] # index = latency + kernel length
+    @test xc_part[1] ≈ part .- mean(part)
+
+    # lags and filter_lags are combined: the peak search is limited to both
+    xc_both, m_both, onset_both = findxcorrpeak(data, kernel; filter_lags = 20:60, lags = 30:50)
+    @test length(xc_both[1]) == 21
+    @test onset_both == 1 - 30
+    @test m_both == [40]
+    @test length(findxcorrpeak(data, kernel; filter_lags = 20:60, lags = 0:100)[1][1]) == 41
+end

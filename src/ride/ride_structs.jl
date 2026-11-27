@@ -46,6 +46,11 @@ initial latency estimation and the pattern matching (applied if `filtering[1]` i
 - `taper_fraction::Float64 = 0.2`: Fraction of a window at each edge that is used for linear detrending and
 tapered with a Tukey window (alpha = 2 * `taper_fraction`). The windows of the S, R and C component are detrended
 and tapered in the iterations of ClassicMode like in the original RIDE (0 switches this off).
+- `release_windows_in_final::Bool = true`: ClassicMode only. In the final pass (mean of the unfiltered data) the windows of
+the components are released like in the original RIDE: S and R are estimated over the whole epoch, C from the start of its
+window to the end of the epoch (tapered at the beginning), so that slow trends are absorbed by the components instead of being
+cut off. With `false` the windows of `s_range`, `r_range` and `c_range` are kept. UnfoldMode cannot release the windows of
+the final deconvolution (the basis functions are fixed), this option is ignored there.
 - `inner_iteration_limit::Int = 100`: The maximum number of iterations of the inner decomposition of ClassicMode (the
 alternating estimation of S, R and C for fixed C latencies). A component stops being updated as soon as it converged, see
 `inner_convergence`; before the number of iterations was fixed to 25.
@@ -99,6 +104,7 @@ cfg = RideConfig(
     initial_latency_method::Symbol = :woody
     xcorr_lowpass::Float64 = 4.0
     taper_fraction::Float64 = 0.2
+    release_windows_in_final::Bool = true
     inner_iteration_limit::Int = 100
     inner_convergence::Float64 = 0.01
     r_min_onset::Union{Nothing,Float64} = 0.2

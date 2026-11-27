@@ -705,6 +705,8 @@ end
 
 Create a RideResults object from the given parameters.
 Pads component erps to be the same length as one epoch. Result also includes unpadded versions.
+The S and R component start at the beginning of `s_range` and `r_range` (relative to the S and R event); pass the
+ranges of the components if they differ from the ones in the config (released windows).
 Changes the c_latencies to be from stimulus onset instead of epoch start.
 
 # Returns
@@ -717,17 +719,19 @@ function create_results(
     r_erp::Vector,
     c_erp::Vector,
     c_latencies_df,
-    cfg::RideConfig,
+    cfg::RideConfig;
+    s_range = cfg.s_range,
+    r_range = cfg.r_range,
 )
     evts_s = @subset(evts, :event .== 'S')
     evts_r = @subset(evts, :event .== 'R')
 
     # pad erps to have the same size as one epoch
-    mean_s_latency = round(Int, ((-cfg.epoch_range[1] + cfg.s_range[1]) * cfg.sfreq))
+    mean_s_latency = round(Int, ((-cfg.epoch_range[1] + s_range[1]) * cfg.sfreq))
     evts_r_latencies_from_s = (evts_r.latency - evts_s.latency)
     median_r_latency = round(
         Int,
-        median(evts_r_latencies_from_s) + (cfg.r_range[1] * cfg.sfreq) -
+        median(evts_r_latencies_from_s) + (r_range[1] * cfg.sfreq) -
         (cfg.epoch_range[1] * cfg.sfreq),
     )
     median_c_latency = round(Int, median(c_latencies_df.latency))

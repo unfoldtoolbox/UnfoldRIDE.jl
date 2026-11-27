@@ -531,3 +531,87 @@ end
     @test cor(vec(c_taper), c_shape) > cor(vec(c_notaper), c_shape)
 end
 
+
+@testset "classic final decomposition with released windows" begin
+    ride_cfg(; kwargs...) = RideConfig(;
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        kwargs...,
+    )
+    cfg = ride_cfg()
+    @test cfg.release_windows_in_final
+    @test !ride_cfg(release_windows_in_final = false).release_windows_in_final
+
+    data, evts_s, evts_r, evts_c, (s_shape, r_shape, c_shape) = synthetic_ride_data()
+    s0, r0, c0, _ = UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
+    s_erp, r_erp, c_erp, ranges =
+        UnfoldRIDE.classic_final_decomposition(data, evts_s, evts_r, evts_c, s0, r0, cfg)
+
+    # S and R cover the whole epoch (191 samples), C starts at its window and is open to the end of the epoch
+    n_epoch = 191
+    n0 = UnfoldRIDE.c_nominal_start(cfg)
+    @test size(s_erp) == (1, n_epoch, 1)
+    @test size(r_erp) == (1, n_epoch, 1)
+    @test size(c_erp) == (1, n_epoch - n0, 1)
+    @test ranges.s == cfg.epoch_range
+    @test ranges.c[1] == 0
+    median_rt = median(evts_r.latency .- evts_s.latency) / 100
+    @test ranges.r ≈ cfg.epoch_range .- median_rt
+
+    # the components are found at the expected positions (S at 0 s = sample 31 of the epoch)
+    @test cor(s_erp[1, 31:71, 1], s_shape) > 0.95
+    @test maximum(abs.(s_erp[1, 1:25, 1])) < 0.2
+    @test cor(c_erp[1, 1:81, 1], c_shape) > 0.9
+    r_peak = findmax(r_erp[1, :, 1])[2]
+    r_peak_expected = round(Int, (median_rt + 0.3) * 100) + 20 + 1
+    @test abs(r_peak - r_peak_expected) <= 3
+
+    # the released windows absorb a slow trend of the data
+    drift = 0.002 .* (1:size(data, 2))'
+    s_drift = UnfoldRIDE.classic_final_decomposition(data .+ drift, evts_s, evts_r, evts_c, s0, r0, cfg)[1]
+    @test abs(mean(s_drift[1, 1:25, 1]) - mean(drift)) < abs(mean(drift)) # drift is in the (released) S baseline
+    @test maximum(abs.(s_drift[1, 1:25, 1])) > maximum(abs.(s_erp[1, 1:25, 1]))
+end
+
+@testset "classic algorithm with released windows" begin
+    sim_inputs = simulation_inputs()
+    sim_inputs.noise = PinkNoise(; noiselevel = 1)
+    data, evts, = simulate_default_plus_clean(sim_inputs)
+    evts_without_c = @subset(evts, :event .!= 'C')
+    function run_cfg(; kwargs...)
+        cfg = RideConfig(;
+            sfreq = 100,
+            s_range = [-0.2, 0.4],
+            r_range = [0, 0.8],
+            c_range = [-0.4, 0.4],
+            c_estimation_range = [0.2, 0.9],
+            xcorr_lowpass = 8.0,
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+            iteration_limit = 3,
+            kwargs...,
+        )
+        return ride_algorithm(ClassicMode, data, evts_without_c, cfg)[1]
+    end
+    released = run_cfg()
+    kept = run_cfg(release_windows_in_final = false)
+    epoch_length = round(Int, (1.6 + 0.3) * 100) + 1
+    # all results are padded to the epoch length in both cases
+    for r in (released, kept)
+        @test length(r.s_erp) == epoch_length
+        @test length(r.r_erp) == epoch_length
+        @test length(r.c_erp) == epoch_length
+    end
+    # released windows: the unpadded components cover the whole epoch
+    @test length(released.s_erp_unpadded) == epoch_length
+    @test length(released.r_erp_unpadded) == epoch_length
+    @test length(kept.s_erp_unpadded) == round(Int, 0.6 * 100) + 1
+    @test length(kept.r_erp_unpadded) == round(Int, 0.8 * 100) + 1
+    @test released.c_latencies == kept.c_latencies
+end
+

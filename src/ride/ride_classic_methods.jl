@@ -163,3 +163,79 @@ function classic_decomposition(
     c_erp, s_erp, r_erp = erps
     return s_erp, r_erp, c_erp, n_iterations
 end
+
+"""
+    classic_final_decomposition(data, evts_s, evts_r, evts_c, s_erp, r_erp, cfg)
+
+The final pass of the classic decomposition on the unfiltered data of a single channel, with released windows like
+in the original RIDE.
+
+Starting from the (windowed) S and R of the last iteration the components are re-estimated with the mean in the
+order C, S, R, C: S is estimated over the whole epoch (`cfg.epoch_range`), R over the whole epoch aligned to the
+median reaction time and C from the start of its window (`cfg.c_range`) to the end of the epoch for the median C
+latency. The beginning of C is tapered (rising half of the Tukey window of the C window). The released components
+absorb slow trends in the data. The last estimation of C uses the released S and R.
+
+# Arguments
+- `data::Matrix`: Continuous (unfiltered) data of shape (1, samples).
+- `evts_s`, `evts_r`, `evts_c`: Event tables of the S, R and C events. C latencies are the window onsets.
+- `s_erp`, `r_erp`: S and R component of the last iteration, shape (1, samples, 1).
+- `cfg::RideConfig`: Configuration for the RIDE algorithm.
+
+# Returns
+- `s_erp`, `r_erp`, `c_erp`: The released components, shape (1, samples, 1).
+- `ranges`: Named tuple with the released ranges `s`, `r` and `c` (relative to the S, R and C event in seconds,
+  like `cfg.s_range`, `cfg.r_range` and `c_range_adjusted(cfg.c_range)`).
+"""
+function classic_final_decomposition(
+    data,
+    evts_s,
+    evts_r,
+    evts_c,
+    s_erp,
+    r_erp,
+    cfg::RideConfig,
+)
+    sfreq = cfg.sfreq
+    median_reaction_time = median(evts_r.latency .- evts_s.latency) / sfreq
+    c_range_adj = c_range_adjusted(cfg.c_range)
+
+    # released windows
+    s_full = cfg.epoch_range
+    r_full = cfg.epoch_range .- median_reaction_time
+    c_full = [0, cfg.epoch_range[2] - cfg.epoch_range[1] - c_nominal_start(cfg) / sfreq]
+
+    # the beginning of C is tapered, the rest of its window is open
+    c_length = window_length(c_range_adj, sfreq)
+    c_taper = ones(window_length(c_full, sfreq))
+    n_ramp = min(c_length ÷ 2, length(c_taper))
+    c_taper[1:n_ramp] = tukey(c_length, 2 * cfg.taper_fraction)[1:n_ramp]
+    c_taper = reshape(c_taper, 1, :, 1)
+
+    mean_component(events, range, others) =
+        mean(subtract_to_data_epoched(data, events, range, others, sfreq), dims = 3)
+
+    c_erp =
+        mean_component(
+            evts_c,
+            c_full,
+            [(evts_s, s_erp, cfg.s_range), (evts_r, r_erp, cfg.r_range)],
+        ) .* c_taper
+    s_erp = mean_component(
+        evts_s,
+        s_full,
+        [(evts_c, c_erp, c_full), (evts_r, r_erp, cfg.r_range)],
+    )
+    r_erp = mean_component(
+        evts_r,
+        r_full,
+        [(evts_s, s_erp, s_full), (evts_c, c_erp, c_full)],
+    )
+    c_erp =
+        mean_component(
+            evts_c,
+            c_full,
+            [(evts_s, s_erp, s_full), (evts_r, r_erp, r_full)],
+        ) .* c_taper
+    return s_erp, r_erp, c_erp, (s = s_full, r = r_full, c = c_full)
+end

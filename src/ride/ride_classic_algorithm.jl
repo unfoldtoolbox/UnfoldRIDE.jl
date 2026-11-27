@@ -173,20 +173,38 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
     end
 
     ##last iteration using the mean instead of median on the original (unfiltered) data
-    decomposed = [
-        classic_decomposition(
-            raw_data[ch:ch, :],
-            evts_s,
-            evts_r,
-            evts_c,
-            cfg;
-            start = (s_erp[ch:ch, :, :], r_erp[ch:ch, :, :]),
-            iterations = 1,
-            average = mean,
-            taper = false,
-        ) for ch = 1:n_channels
-    ]
-    s_erp, r_erp, c_erp = [reduce(vcat, getindex.(decomposed, k)) for k = 1:3]
+    if cfg.release_windows_in_final
+        # the windows of the components are released (S and R over the whole epoch, C open to the end of the epoch)
+        final = [
+            classic_final_decomposition(
+                raw_data[ch:ch, :],
+                evts_s,
+                evts_r,
+                evts_c,
+                s_erp[ch:ch, :, :],
+                r_erp[ch:ch, :, :],
+                cfg,
+            ) for ch = 1:n_channels
+        ]
+        s_erp, r_erp, c_erp = [reduce(vcat, getindex.(final, k)) for k = 1:3]
+        final_ranges = final[1][4]
+    else
+        decomposed = [
+            classic_decomposition(
+                raw_data[ch:ch, :],
+                evts_s,
+                evts_r,
+                evts_c,
+                cfg;
+                start = (s_erp[ch:ch, :, :], r_erp[ch:ch, :, :]),
+                iterations = 1,
+                average = mean,
+                taper = false,
+            ) for ch = 1:n_channels
+        ]
+        s_erp, r_erp, c_erp = [reduce(vcat, getindex.(decomposed, k)) for k = 1:3]
+        final_ranges = (s = cfg.s_range, r = cfg.r_range)
+    end
     ##
 
     results = Vector{RideResults}()
@@ -198,7 +216,9 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
             r_erp[ch, :, 1],
             c_erp[ch, :, 1],
             c_latencies_df,
-            cfg,
+            cfg;
+            s_range = final_ranges.s,
+            r_range = final_ranges.r,
         )
         r.interim_results = interim_results[ch]
         push!(results, r)

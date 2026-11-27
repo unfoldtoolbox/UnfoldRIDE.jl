@@ -418,11 +418,13 @@ function heuristic2_randomize_latency_on_convex_xcorr!(
 end
 
 """
-    heuristic3_pick_closest_xcorr_peak!(latencies_df::DataFrame, latencies_df_old::DataFrame, xcorr::Vector{Vector{Float64}}; equality_threshold::Float64 = 0.9, onset::Int64 = 0)
+    heuristic3_pick_closest_xcorr_peak!(latencies_df::DataFrame, latencies_df_old::DataFrame, xcorr::Vector{Vector{Float64}}; equality_threshold::Float64 = 0.0, onset::Int64 = 0)
 
 Check for multiple "competing" peaks in the cross correlation and pick the closest one to the previous latency.
 
-Any peak with a value > maximum * equality_threshold is considered a competing peak.
+Any peak with a value > maximum * equality_threshold is considered a competing peak. By default
+(`equality_threshold = 0`) all peaks compete, like in the original RIDE: the peak nearest to the previous latency
+is chosen, whatever its height. Epochs without any peak keep the latency of the maximum of the cross correlation.
 Latencies marked as fixed are skipped.
 
 # Arguments
@@ -432,7 +434,7 @@ Latencies marked as fixed are skipped.
 - `xcorr::Vector{Vector{Float64}}`: Cross correlation results for every epoch.
 
 # Keyword arguments (if needed)
-- `equality_threshold::Float64 = 0.9`: Threshold to determine which peaks are considered as competing.
+- `equality_threshold::Float64 = 0.0`: Threshold to determine which peaks are considered as competing.
     Any peak with a value > maximum * equality_threshold is considered a competing peak, with maximum being the highest peak.
     The threshold must be between 0 and 1; with 0 all peaks are competing peaks.
 - `onset::Int64 = 0`: Onset of the kernel used in the cross correlation. Used to bring the latencies into the proper format.
@@ -441,7 +443,7 @@ function heuristic3_pick_closest_xcorr_peak!(
     latencies_df::DataFrame,
     latencies_df_old::DataFrame,
     xcorr::Vector{Vector{Float64}};
-    equality_threshold::Float64 = 0.9,
+    equality_threshold::Float64 = 0.0,
     onset::Int64 = 0,
 )
     @assert size(latencies_df, 1) == size(xcorr, 1) "latencies_df and xcorr must have the same size"

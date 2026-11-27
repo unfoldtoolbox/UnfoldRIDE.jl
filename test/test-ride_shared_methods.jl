@@ -178,6 +178,45 @@ include("../src/ride/ride_shared_methods.jl")
         @test latencies_df.fixed == [false, false]
     end
 
+    @testset "heuristic3 all peaks compete" begin
+        # a large peak at 100 and a small one at 300, the previous latency is closer to the small one
+        epoch = reshape(
+            vcat(zeros(100), hanning(100), zeros(100), hanning(100) .* 0.3, zeros(100)),
+            (1, :, 1),
+        )
+        data_epoched = cat(epoch, epoch, dims = 3)
+        xc, xc_values, onset = findxcorrpeak(data_epoched[1, :, :], hanning(100))
+        old = DataFrame(latency = [250, 250], fixed = [false, false])
+
+        # default: all peaks compete, the nearest one is chosen
+        latencies_df = DataFrame(latency = copy(xc_values), fixed = [false, false])
+        heuristic3_pick_closest_xcorr_peak!(latencies_df, old, xc; onset = onset)
+        @test latencies_df.latency == [300, 300]
+
+        # only the peaks above 0.5 * maximum compete
+        latencies_df = DataFrame(latency = copy(xc_values), fixed = [false, false])
+        heuristic3_pick_closest_xcorr_peak!(
+            latencies_df,
+            old,
+            xc;
+            equality_threshold = 0.5,
+            onset = onset,
+        )
+        @test latencies_df.latency == [100, 100]
+
+        # the default of the config is that all peaks compete
+        @test RideConfig(
+            sfreq = 100,
+            c_range = [-0.4, 0.4],
+            s_range = [0, 0],
+            r_range = [0, 0],
+            c_estimation_range = [0.2, 1.2],
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+        ).heuristic3_threshhold == 0.0
+    end
+
+
     #test dspfilter
     @testset "dspfilter" begin
         xcorr_max = []

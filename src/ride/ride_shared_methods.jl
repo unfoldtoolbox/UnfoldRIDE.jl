@@ -1066,9 +1066,10 @@ Cross correlate the C component with the residue (the data minus the S and R com
 the pattern matching of the original RIDE.
 
 The residue is epoched (S events), and if `cfg.filtering[1]` is set, low-pass filtered (`cfg.xcorr_lowpass`),
-like the C component, which is used as template. Every epoch is linearly detrended over the window the
-C component is expected in (so that drifts do not influence the latency) and cross-correlated with the template
-(mean removed, normalised). The curves are averaged over channels and the central part of the curve (the latencies up to half an
+like the template. Like in the original RIDE the template has the length of an epoch: the C component at its expected
+position ([`c_nominal_start`](@ref)) and zeros elsewhere ([`epoch_template`](@ref)); it is low-pass filtered as a
+whole epoch. Every epoch is linearly detrended over the window the C component is expected in (so that drifts do not
+influence the latency) and cross-correlated with the template (both mean removed over the whole epoch, normalised). The curves are averaged over channels and the central part of the curve (the latencies up to half an
 epoch length around the expected C latency, as in the original RIDE) is low-passed (`cfg.filtering[1]`) and detrended.
 Only latencies for which the C onset is within `cfg.tukey_window` are considered.
 
@@ -1096,7 +1097,12 @@ function c_pattern_matching(
     _, epoched = Unfold.drop_missing_epochs(evts_s, epoched)
     n_channels, n_samples, n_epochs = size(epoched)
 
-    template = copy(c_erp)
+    # the template is an epoch with the C component at its expected position and zeros elsewhere
+    # (like the original RIDE): it is low-passed as a whole, so the filtered C may reach beyond its window, and its
+    # mean is removed over the whole epoch
+    expected_start = c_nominal_start(cfg)
+    window = max(1, expected_start + 1):min(n_samples, expected_start + size(c_erp, 2))
+    template = epoch_template(c_erp, expected_start, n_samples)
     if cfg.filtering[1]
         for c = 1:n_channels
             template[c, :] = lowpass_filter(template[c, :], cfg.xcorr_lowpass, cfg.sfreq)
@@ -1107,8 +1113,6 @@ function c_pattern_matching(
     end
 
     # detrend over the window the C component is expected in
-    expected_start = c_nominal_start(cfg)
-    window = max(1, expected_start + 1):min(n_samples, expected_start + size(template, 2))
     for c = 1:n_channels, e = 1:n_epochs
         epoched[c, :, e] = detrend_linear(epoched[c, :, e], cfg.taper_fraction; window)
     end
@@ -1119,14 +1123,34 @@ function c_pattern_matching(
         end
         return detrend_linear(x, cfg.taper_fraction)
     end
-    return findxcorrpeak(
+    # a shift of the template by `lag` samples corresponds to the C latency `expected_start + lag`
+    search_range = c_search_range(cfg)
+    xc, maxima, onset = findxcorrpeak(
         epoched,
         template;
         normalized = true,
-        lags = c_search_range(cfg),
+        lags = (first(search_range)-expected_start):(last(search_range)-expected_start),
         curve_filter = curve_filter,
-        filter_lags = (expected_start-n_samples÷2):(expected_start+n_samples÷2),
+        filter_lags = -(n_samples ÷ 2):(n_samples ÷ 2),
     )
+    return xc, maxima .+ expected_start, onset - expected_start
+end
+
+"""
+    epoch_template(c_erp::Matrix{Float64}, start::Int, n_samples::Int)
+
+Place the C component (channels, samples) into an epoch of `n_samples` samples (zeros elsewhere), so that it starts
+after `start` samples (the C latency). Parts of the component outside the epoch are cut off.
+"""
+function epoch_template(c_erp::Matrix{Float64}, start::Int, n_samples::Int)
+    template = zeros(size(c_erp, 1), n_samples)
+    for i in axes(c_erp, 2)
+        j = start + i
+        if 1 <= j <= n_samples
+            template[:, j] = c_erp[:, i]
+        end
+    end
+    return template
 end
 
 """

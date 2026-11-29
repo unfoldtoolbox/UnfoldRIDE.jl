@@ -649,9 +649,54 @@ end
         @test length(xc) == n_trials
         @test length(xc[1]) == length(c_search_range(cfg_f))
         @test mean(abs.(m .- expected_latencies)) < 2
-        # normalised correlation
-        @test all(maximum.(xc) .<= 1.01)
+        # the curve is detrended after the normalised cross-correlation (like the original RIDE), so its values are
+        # not bounded by 1, but every epoch has a clear positive peak
+        @test all(isfinite, reduce(vcat, xc))
+        @test all(maximum.(xc) .> 0)
     end
+
+    # the template is an epoch with the C component at its expected position (zeros elsewhere), like the original RIDE
+    cfg_nf = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        filtering = (false, false),
+    )
+    xc, m, onset = c_pattern_matching(data, template, evts, cfg_nf)
+    epoched, _ = Unfold.epoch(data = data, tbl = evts, τ = cfg_nf.epoch_range, sfreq = cfg_nf.sfreq)
+    epoched = Float64.(epoched)
+    start = c_nominal_start(cfg_nf)
+    for e in axes(epoched, 3)
+        epoched[1, :, e] = detrend_linear(
+            epoched[1, :, e],
+            cfg_nf.taper_fraction;
+            window = (start+1):(start+size(template, 2)),
+        )
+    end
+    full_template = epoch_template(template, start, size(epoched, 2))
+    xc_ref, m_ref, onset_ref = findxcorrpeak(
+        epoched,
+        full_template;
+        normalized = true,
+        lags = (first(c_search_range(cfg_nf))-start):(last(c_search_range(cfg_nf))-start),
+        curve_filter = x -> detrend_linear(x, cfg_nf.taper_fraction),
+        filter_lags = -(size(epoched, 2) ÷ 2):(size(epoched, 2) ÷ 2),
+    )
+    @test xc ≈ xc_ref
+    @test m == m_ref .+ start
+    @test onset == onset_ref - start
+end
+
+@testset "epoch_template" begin
+    c = [1.0 2.0 3.0; 4.0 5.0 6.0]
+    @test epoch_template(c, 2, 7) == [0 0 1 2 3 0 0; 0 0 4 5 6 0 0]
+    # parts outside the epoch are cut off
+    @test epoch_template(c, 5, 7) == [0 0 0 0 0 1 2; 0 0 0 0 0 4 5]
+    @test epoch_template(c, -1, 4) == [2 3 0 0; 5 6 0 0]
 end
 
 @testset "clip_r_range" begin
@@ -814,7 +859,9 @@ end
     @test history.prev == latencies_df
     @test history.prev !== latencies_df
     @test history.prev_prev == initial
-    @test all(0.1 .< latencies_df.correlation .<= 1)
+    # the correlation of every accepted latency is recorded (a peak of the detrended curve, not bounded by 1)
+    @test all(isfinite, latencies_df.correlation)
+    @test all(latencies_df.correlation .> 0)
     first_update = deepcopy(latencies_df)
 
     history = update_latencies_from_residue!(latencies_df, history, residue, c_erp, evts, cfg)

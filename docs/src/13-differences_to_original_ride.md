@@ -58,8 +58,10 @@ Run `dev/MATLAB_RIDE_export.m` once (needs MATLAB) and then `julia dev/compare_w
 |---|---|---|---|---|---|
 | `ClassicMode`, 65 channels | 0.99 | 83 % | 1.00 | 0.99 | 1.00 |
 | `ClassicMode`, channel 44 only | 1.00 | 93 % | 0.99 | 1.00 | 1.00 |
-| `UnfoldMode`, 65 channels | 0.75 | 19 % | 0.88 | 0.89 | 0.80 |
+| `UnfoldMode`, 65 channels | 0.83 | 28 % | 0.87 | 0.89 | 0.79 |
 
 (The latencies are compared relative to their median, in samples of 2 ms, with the latencies MATLAB used for its final decomposition. The ERP of UnfoldRIDE is identical to the ERP of MATLAB.) The initial Woody estimate of the C latencies agrees with the MATLAB estimate in about 90 % of the trials within ±2 samples (correlation 0.999). The lowest C waveform correlation of a single channel in `ClassicMode` with 65 channels is 0.80.
 
-Two details were essential for this agreement: the full-epoch template of the cross-correlation and the 20 Hz filter of every epoch separately (`epochwise_prefilter`). With a template of only the C window, `ClassicMode` matched only 13 % of the MATLAB latencies within ±2 samples. `UnfoldMode` gives a different, deconvolution based decomposition (the S, R and C windows of the deconvolution are fixed, nothing is detrended or tapered), so its components are not expected to be identical to RIDE's.
+Two details were essential for this agreement: the full-epoch template of the cross-correlation and the 20 Hz filter of every epoch separately (`epochwise_prefilter`). With a template of only the C window, `ClassicMode` matched only 13 % of the MATLAB latencies within ±2 samples.
+
+In `UnfoldMode` the C component of the deconvolution is neither detrended nor tapered and usually does not go to zero at the edges of its window. For the latency update it is therefore detrended and tapered like the C component of `ClassicMode` (`taper_fraction`, see `c_template_from_unfold`); without this the latency correlation with MATLAB was about 0.79 (15 % within ±2 samples). `UnfoldMode` gives a different, deconvolution based decomposition (the S, R and C windows of the deconvolution are fixed, nothing is detrended or tapered), so its components are not expected to be identical to RIDE's.

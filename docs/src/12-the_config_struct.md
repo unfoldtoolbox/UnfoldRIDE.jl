@@ -76,7 +76,7 @@ The latency of the C component is updated in every iteration by cross-correlatin
 The cutoff of the low-pass filter in Hz, 4 Hz as in the original RIDE. This is a quite low cutoff intended for broad ERP components; if you have narrow components (for example simulated components of ~100 ms) a higher cutoff may be necessary.
 
 ### `taper_fraction`
-The fraction of a window (at each edge) that is used to estimate the linear trend and that is tapered (Tukey window with `alpha = 2 * taper_fraction`). It is used for the cross-correlation and for the windows of the components in the ClassicMode decomposition. 0.2 is the default of the original RIDE; 0 switches the detrending and tapering of the component windows off.
+The fraction of a window (at each edge) that is used to estimate the linear trend and that is tapered (Tukey window with `alpha = 2 * taper_fraction`). It is used for the cross-correlation, for the windows of the components in the ClassicMode decomposition and, in UnfoldMode, for the C component of the deconvolution before it is used as template for the latency update (the returned C component is not changed). 0.2 is the default of the original RIDE; 0 switches the detrending and tapering of the component windows off.
 
 ## The four heuristics
 

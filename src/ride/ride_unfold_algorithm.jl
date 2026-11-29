@@ -80,11 +80,12 @@ function ride_algorithm(
         ##
 
         ## update C latencies via pattern matching and apply heuristics (the same as in ClassicMode)
+        # the template is detrended and tapered like the C component of ClassicMode
         c_latencies_history = update_latencies_from_residue!(
             c_latencies_df,
             c_latencies_history,
             residue,
-            c_erp,
+            c_template_from_unfold(c_erp, cfg),
             evts_s,
             cfg,
         )

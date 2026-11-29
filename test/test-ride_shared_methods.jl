@@ -1,5 +1,6 @@
 include("../src/ride/ride_shared_methods.jl")
 include("../src/ride/ride_classic_methods.jl")
+include("../src/ride/ride_unfold_methods.jl")
 
 @testset "ride_shared_methods.jl" begin
 
@@ -950,4 +951,36 @@ end
     @test onset_both == 1 - 30
     @test m_both == [40]
     @test length(findxcorrpeak(data, kernel; filter_lags = 20:60, lags = 0:100)[1][1]) == 41
+end
+
+@testset "c_template_from_unfold" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    n = 41
+    bump = [exp(-((i - 21) / 6)^2) for i = 1:n]
+    # an offset and a slope, as a deconvolution can produce (C does not go to zero at its window edges)
+    c_erp = vcat((bump .+ 0.5 .+ 0.01 .* (1:n))', (2 .* bump .- 0.3)')
+    template = c_template_from_unfold(c_erp, cfg)
+    @test size(template) == size(c_erp)
+    # the edges are tapered to zero
+    @test all(abs.(template[:, [1, n]]) .< 1e-10)
+    # every channel is detrended over its window and tapered, like the C component of ClassicMode
+    taper = tukey(n, 2 * cfg.taper_fraction)
+    for c = 1:2
+        @test template[c, :] ≈ detrend_linear(c_erp[c, :], cfg.taper_fraction) .* taper
+    end
+    # the shape of the component is kept
+    @test cor(template[1, :], bump) > 0.95
+    # the input is not changed
+    @test c_erp[1, 1] ≈ bump[1] + 0.5 + 0.01
+
+    # no detrending/tapering with taper_fraction = 0
+    @test c_template_from_unfold(c_erp, reconstruct(cfg, taper_fraction = 0.0)) === c_erp
 end

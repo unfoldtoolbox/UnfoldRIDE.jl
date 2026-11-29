@@ -22,6 +22,7 @@ RideConfig(
     heuristic3_threshhold::Float64 = 0.0
     heuristic4::Bool = true
     filtering::Tuple{Bool,Bool} = (true, true)
+    epochwise_prefilter::Bool = true
     initial_latency_method::Symbol = :woody
     xcorr_lowpass::Float64 = 4.0
     taper_fraction::Float64 = 0.2
@@ -69,7 +70,7 @@ The maximum number of iterations of the outer loop (decomposition followed by a 
 In both modes all channels share one latency per trial: the cross-correlations are averaged over channels before the peak is picked.
 
 ## Cross-correlation
-The latency of the C component is updated in every iteration by cross-correlating the C component with the data minus the S and R component (the unfiltered data, as the original RIDE). The data and the C component are low-passed (`filtering[1]`, `xcorr_lowpass`), every epoch is linearly detrended over the window C is expected in, and the mean-removed, normalised cross-correlation is averaged over channels, low-passed and detrended. The maximum is searched within `tukey_window`.
+The latency of the C component is updated in every iteration by cross-correlating the C component with the data minus the S and R component (the unfiltered data, as the original RIDE). Like in the original RIDE the template is a whole epoch: the C component at its expected position and zeros elsewhere. The data and the template are low-passed as whole epochs (`filtering[1]`, `xcorr_lowpass`), every epoch is linearly detrended over the window C is expected in, and the cross-correlation of the two equal-length signals (mean removed over the epoch, normalised) is averaged over channels, low-passed and detrended. Because the curve is detrended, its values are not bounded by 1. The cross-correlation curves are broad, and how the template is built moves their peaks by several samples, so this detail matters for the single-trial latencies. The maximum is searched within `tukey_window`.
 
 ### `xcorr_lowpass`
 The cutoff of the low-pass filter in Hz, 4 Hz as in the original RIDE. This is a quite low cutoff intended for broad ERP components; if you have narrow components (for example simulated components of ~100 ms) a higher cutoff may be necessary.
@@ -119,6 +120,11 @@ During the algorithm two filters are applied to the data. By default, both filte
 - **Purpose**: Attenuates high frequency noise during latency estimation
 - **Important note**: The final component estimation uses the original (i.e., unfiltered) data
 - **When to disable**: If you're working with high-frequency EEG components that you want to preserve
+
+### `epochwise_prefilter`
+- **Parameter**: `epochwise_prefilter::Bool = true` (ClassicMode only)
+- **How it works**: Like in the original RIDE, the 20 Hz filter of `filtering[2]` is applied to every epoch (`epoch_range` around the S events) separately and the mean of every epoch is removed. Samples outside the epochs keep the 20 Hz filtered continuous data; where epochs overlap, the later epoch is used. With `false` the continuous data is filtered (the behaviour of earlier versions, and always the case in UnfoldMode, whose deconvolution needs the continuous data).
+- **When to adjust**: Set it to `false` if your epochs overlap a lot.
 
 ## ClassicMode decomposition
 These options only affect `ClassicMode`, the iterative decomposition that is replaced by the deconvolution in `UnfoldMode`.

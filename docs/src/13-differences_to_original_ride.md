@@ -11,7 +11,8 @@
 | Data | epoched (samples x channels x trials) | continuous (channels x samples) + event table | same as `ClassicMode` |
 | Initial C latency | Woody's method (4 Hz low-pass, detrend, taper, leave-one-out template, curves averaged over channels, peak nearest to zero lag, random latency without peak) | the same (`initial_latency_method = :woody`) | the same |
 | One latency per trial for all channels | yes | yes | yes |
-| Cross-correlation for the latency update | unfiltered data minus S and R, data and C template low-passed at 4 Hz, detrended over the C window, mean-removed and normalised, averaged over channels, curve low-passed and detrended, search ± half the C window | the same (`xcorr_lowpass`, `taper_fraction`, `tukey_window`) | the same |
+| Cross-correlation for the latency update | unfiltered data minus S and R; the template is a whole epoch (C at its median position, zeros elsewhere); data and template low-passed at 4 Hz, detrended over the C window, mean-removed and normalised, averaged over channels, curve low-passed and detrended, search ± half the C window | the same (`xcorr_lowpass`, `taper_fraction`, `tukey_window`) | the same |
+| 20 Hz filter before the decomposition | every trial separately, trial mean removed | the same (`epochwise_prefilter`) | continuous data (needed for the deconvolution) |
 | Peak selection | nearest peak to the current latency, whatever its height | heuristic 3 with `heuristic3_threshhold = 0` | the same |
 | No peak | random latency (std of the other trials), not fixed | heuristic 2 | the same |
 | Latency stops changing / reverses | latency frozen from the second update | heuristic 1 | the same |
@@ -26,7 +27,7 @@
 ## Choices of UnfoldRIDE
 - **Continuous data.** The data is epoched on the fly. Components are placed into the continuous data at the latency of the trial, so overlapping trials are handled like in the data itself. The windows of the components may reach beyond an epoch (e.g. a C window that is shifted late); the original RIDE zero-pads there.
 - **Component windows.** The windows are given relative to the S/R/C events (`s_range`, `r_range`, `c_range`). The C window is positioned relative to the centre of `c_estimation_range` (see [The Config Struct](12-the_config_struct.md)). For the sample data of the original RIDE (`s [0 500]`, `c [100 900]`, `r [-300 300]` ms) use `s_range = [0, 0.5]`, `c_range = [-0.4, 0.4]`, `c_estimation_range = [0.1, 0.9]`, `r_range = [-0.3, 0.3]`.
-- **Low-pass filters.** The 4 Hz filter of the cross-correlation is a zero-padded FFT filter with a sharp cutoff (`lowpass_filter`), like the original; the 20 Hz filter before the decomposition is a zero-phase FIR filter (`dspfilter`) of the continuous data.
+- **Low-pass filters.** The 4 Hz filter of the cross-correlation and the 20 Hz filter of the epochs before the ClassicMode decomposition are zero-padded FFT filters with a sharp cutoff (`lowpass_filter`), like the original. Outside the epochs (and in UnfoldMode) the 20 Hz filter is a zero-phase FIR filter (`dspfilter`) of the continuous data.
 - **Reported latencies.** The original RIDE updates the latencies once more after the final decomposition and reports these updated latencies. UnfoldRIDE reports the latencies the final components were estimated with.
 
 ## Not supported
@@ -34,17 +35,17 @@ The `re_samp` down-sampling, the template options and the microsaccade options o
 
 ## Remaining differences
 - Trials without a cross-correlation peak get random latencies. The random numbers of Julia and MATLAB differ, so these trials cannot agree.
-- The cross-correlation curves are broad and have several similar peaks. Tiny differences (filters, window edges - the original RIDE cuts one sample at each edge of a window -, the continuous 20 Hz filter) can move a peak by several samples or select another peak. The latencies of single trials therefore agree only roughly (see below), while the group level results (components) agree well.
+- The cross-correlation curves are broad, so small differences can move a peak by a few samples. The remaining ones are mostly one-sample details: window edges (the original RIDE cuts one sample at each edge of a window), the original RIDE searching the peak nearest to the current latency minus one sample, and samples outside an epoch, which the original leaves out of the median while UnfoldRIDE uses the neighbouring continuous data. Because a trial is frozen as soon as its latency stops changing, such one-sample differences also change which trials are frozen.
 - After the final decomposition the original RIDE removes the window of C a second time and re-estimates C on the whole epoch; `ClassicMode` estimates C a second time in the left-tapered open window.
-- The 20 Hz filter of the decomposition is applied to the continuous data, not to every epoch separately.
 
 ## Changed defaults compared to earlier versions of UnfoldRIDE
-The behaviour changed with the alignment to the original RIDE. To get (approximately) the earlier behaviour use `initial_latency_method = :peak`, `heuristic3_threshhold = 0.9`, `heuristic4 = false`, `taper_fraction = 0`, `inner_iteration_limit = 25`, `release_windows_in_final = false`, `r_min_onset = nothing`, `baseline_range = nothing`, `residue_to_c = false` (and `xcorr_lowpass = 5`).
+The behaviour changed with the alignment to the original RIDE. To get (approximately) the earlier behaviour use `initial_latency_method = :peak`, `heuristic3_threshhold = 0.9`, `heuristic4 = false`, `taper_fraction = 0`, `inner_iteration_limit = 25`, `release_windows_in_final = false`, `r_min_onset = nothing`, `baseline_range = nothing`, `residue_to_c = false`, `epochwise_prefilter = false` (and `xcorr_lowpass = 5`).
 
 - `initial_latency_method = :woody` (was peak picking)
 - `heuristic3_threshhold = 0.0` (was 0.9)
 - `iteration_limit` counts the final pass (before the final pass was an extra step)
 - `xcorr_lowpass = 4` Hz (was 5 Hz)
+- `epochwise_prefilter = true`: ClassicMode filters every epoch separately at 20 Hz and removes its mean (before: the continuous data was filtered)
 - the components of the results are baseline corrected, C contains the residue (`baseline_range`, `residue_to_c`)
 - all channels share one latency table (before `ClassicMode` estimated the latencies of every channel on its own and `UnfoldMode` merged the channels of the data into one channel)
 
@@ -55,8 +56,10 @@ Run `dev/MATLAB_RIDE_export.m` once (needs MATLAB) and then `julia dev/compare_w
 
 | | C latency: correlation with MATLAB | C latency: trials within ±2 samples | S waveform (mean r over channels) | C waveform | R waveform |
 |---|---|---|---|---|---|
-| `ClassicMode`, 65 channels | 0.88 | 13 % | 0.98 | 0.97 | 0.99 |
-| `ClassicMode`, channel 44 only | 0.91 | 16 % | 0.95 | 0.99 | 1.00 |
-| `UnfoldMode`, 65 channels | 0.80 | 11 % | 0.86 | 0.85 | 0.79 |
+| `ClassicMode`, 65 channels | 0.99 | 83 % | 1.00 | 0.99 | 1.00 |
+| `ClassicMode`, channel 44 only | 1.00 | 93 % | 0.99 | 1.00 | 1.00 |
+| `UnfoldMode`, 65 channels | 0.75 | 19 % | 0.88 | 0.89 | 0.80 |
 
-(The latencies are compared relative to their median, in samples of 2 ms. The ERP of UnfoldRIDE is identical to the ERP of MATLAB.) The initial Woody estimate of the C latencies agrees with the MATLAB estimate for channel 44 in 92 % of the trials within ±2 samples (correlation 0.999). The single-trial latencies diverge afterwards as described above, the components agree well for `ClassicMode`. `UnfoldMode` gives a different, deconvolution based decomposition (the S, R and C windows of the deconvolution are fixed, nothing is detrended or tapered), so its components are not expected to be identical to RIDE's.
+(The latencies are compared relative to their median, in samples of 2 ms, with the latencies MATLAB used for its final decomposition. The ERP of UnfoldRIDE is identical to the ERP of MATLAB.) The initial Woody estimate of the C latencies agrees with the MATLAB estimate in about 90 % of the trials within ±2 samples (correlation 0.999). The lowest C waveform correlation of a single channel in `ClassicMode` with 65 channels is 0.80.
+
+Two details were essential for this agreement: the full-epoch template of the cross-correlation and the 20 Hz filter of every epoch separately (`epochwise_prefilter`). With a template of only the C window, `ClassicMode` matched only 13 % of the MATLAB latencies within ±2 samples. `UnfoldMode` gives a different, deconvolution based decomposition (the S, R and C windows of the deconvolution are fixed, nothing is detrended or tapered), so its components are not expected to be identical to RIDE's.

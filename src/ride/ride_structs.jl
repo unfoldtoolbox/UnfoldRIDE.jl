@@ -40,6 +40,10 @@ compete and the peak nearest to the previous latency is used, like in the origin
 trial if its cross-correlation value is higher than in all earlier iterations (the latency stays unchanged otherwise).
 - `filtering::Tuple{Bool, Bool} = (true, true)`: A flag to enable/disable low-pass filtering of the data and of the C template (and of the cross-correlation curve) at `xcorr_lowpass` Hz (4 Hz by default) before/during the cross correlation (`filtering[1]`) and at 20Hz before decomposition iteration (`filtering[2]`). 
 Both are set to true by default, since these are the original RIDE defaults.
+- `epochwise_prefilter::Bool = true`: ClassicMode only. Like the original RIDE, the 20 Hz filter of `filtering[2]` is
+applied to every epoch (`epoch_range` around the S events) separately and removes the mean of every epoch; samples outside
+the epochs keep the 20 Hz filtered continuous data. Where epochs overlap, the later epoch is used. With `false` the continuous
+data is filtered (UnfoldMode always filters the continuous data).
 - `initial_latency_method::Symbol = :woody`: How the initial C latencies are estimated: `:woody` (as in the original
 RIDE) cross-correlates the 4 Hz low-passed, detrended and tapered `c_estimation_range` of every trial with the
 average of all other trials and takes the peak closest to the zero lag; trials without a peak get a random
@@ -110,6 +114,7 @@ cfg = RideConfig(
     heuristic3_threshhold::Float64 = 0.0
     heuristic4::Bool = true
     filtering::Tuple{Bool,Bool} = (true, true)
+    epochwise_prefilter::Bool = true
     initial_latency_method::Symbol = :woody
     xcorr_lowpass::Float64 = 4.0
     taper_fraction::Float64 = 0.2

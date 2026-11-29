@@ -1178,3 +1178,44 @@ function filter_before(data, cfg::RideConfig)
     end
     return filtered, data
 end
+
+"""
+    filter_epochs_before(filtered, raw_data, evts_s, cfg::RideConfig)
+
+Apply the 20 Hz low-pass filter of the decomposition to every epoch separately, like the original RIDE: every epoch
+(`cfg.epoch_range` around the S events) of the unfiltered data is filtered on its own ([`lowpass_filter`](@ref)) and its
+mean is removed. The filtered epochs are written into a copy of `filtered` (the continuous 20 Hz filtered data, see
+[`filter_before`](@ref)), so samples outside the epochs keep the continuous filter. Where epochs overlap, the later epoch
+is used. Does nothing if `cfg.filtering[2]` or `cfg.epochwise_prefilter` is false.
+
+# Arguments
+- `filtered::Matrix{Float64}`: Continuous filtered data of shape (channels, samples).
+- `raw_data::Matrix{Float64}`: Continuous unfiltered data of shape (channels, samples).
+- `evts_s::DataFrame`: S events of the (complete) epochs.
+- `cfg::RideConfig`: Configuration for the RIDE algorithm.
+
+# Returns
+- The data in which every epoch is filtered separately, shape (channels, samples).
+"""
+function filter_epochs_before(filtered, raw_data, evts_s, cfg::RideConfig)
+    if !(cfg.filtering[2] && cfg.epochwise_prefilter)
+        return filtered
+    end
+    result = copy(filtered)
+    first_offset = round(Int, cfg.epoch_range[1] * cfg.sfreq)
+    n = window_length(cfg.epoch_range, cfg.sfreq)
+    previous_end = typemin(Int)
+    for latency in sort(round.(Int, evts_s.latency))
+        epoch = (latency+first_offset):(latency+first_offset+n-1)
+        (first(epoch) < 1 || last(epoch) > size(raw_data, 2)) && continue
+        if first(epoch) <= previous_end
+            @debug "Epochs overlap at sample $(first(epoch)), the later epoch is used for the 20 Hz filtered data"
+        end
+        previous_end = last(epoch)
+        for c in axes(raw_data, 1)
+            x = raw_data[c, epoch]
+            result[c, epoch] = lowpass_filter(x, 20, cfg.sfreq) .- mean(x)
+        end
+    end
+    return result
+end

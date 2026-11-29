@@ -387,6 +387,47 @@ end
     @test filter_before(data, cfg_nofilter)[1] == data
 end
 
+@testset "filter_epochs_before" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    rng = MersenneTwister(3)
+    raw = randn(rng, 2, 1000) .+ 5 # offset, removed in every epoch
+    filtered, _ = filter_before(raw, cfg)
+    evts_s = DataFrame(event = ['S', 'S'], latency = [101, 501])
+    result = filter_epochs_before(filtered, raw, evts_s, cfg)
+    @test size(result) == size(raw)
+    # every epoch (-0.3 s to 1.6 s = 191 samples) is filtered on its own and its mean is removed
+    for (c, s) in Iterators.product(1:2, evts_s.latency)
+        epoch = (s-30):(s+160)
+        @test result[c, epoch] ≈ lowpass_filter(raw[c, epoch], 20, cfg.sfreq) .- mean(raw[c, epoch])
+        @test abs(mean(result[c, epoch])) < 0.1
+    end
+    # outside the epochs the continuous filter is kept
+    outside = setdiff(1:1000, union(71:261, 471:661))
+    @test result[:, outside] == filtered[:, outside]
+    # the epochs are the same as cut by Unfold.epoch
+    epoched = Unfold.epoch(data = result, tbl = evts_s, τ = cfg.epoch_range, sfreq = cfg.sfreq)[1]
+    @test epoched[1, :, 1] ≈ lowpass_filter(raw[1, 71:261], 20, cfg.sfreq) .- mean(raw[1, 71:261])
+
+    # overlapping epochs: the later epoch is used
+    evts_overlap = DataFrame(event = ['S', 'S'], latency = [101, 201])
+    result_overlap = filter_epochs_before(filtered, raw, evts_overlap, cfg)
+    @test result_overlap[1, 171:361] ≈ lowpass_filter(raw[1, 171:361], 20, cfg.sfreq) .- mean(raw[1, 171:361])
+
+    # disabled
+    cfg_off = reconstruct(cfg, epochwise_prefilter = false)
+    @test filter_epochs_before(filtered, raw, evts_s, cfg_off) == filtered
+    cfg_nofilter = reconstruct(cfg, filtering = (true, false))
+    @test filter_epochs_before(filtered, raw, evts_s, cfg_nofilter) == filtered
+end
+
 
 @testset "multichannel latency estimation" begin
     kernel = hanning(20)

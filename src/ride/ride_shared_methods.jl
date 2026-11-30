@@ -391,7 +391,9 @@ end
 
 Assure that the latencies converge, i.e. they keep changing in one direction.
 If the change reverses its direction or if the latency does not change anymore, the change is reverted
-(the previous latency is kept) and the latency is set as fixed in the DataFrame: it is never updated again.
+(the previous latency is kept) and the latency is set as fixed in the DataFrame: it is not updated from the
+cross correlation anymore. Like in the original RIDE (`RIDE_call.m`) fixed latencies still take part in the common
+centring of all latencies ([`center_latencies!`](@ref)), so they keep their position relative to the other trials.
 Like in the original RIDE the initial latency estimate counts as the first previous latency,
 so the heuristic is first applied in the second update.
 

@@ -85,7 +85,7 @@ The RIDE algorithm implements heuristics to improve the stability and reliabilit
 ### Heuristic 1: Monotonic Latency Changes
 - **Parameter**: `heuristic1::Bool = true`
 - **Purpose**: Ensures that C component latencies converge, preventing oscillatory behavior.
-- **How it works**: If a latency change reverses direction compared to the previous change or if the latency does not change anymore, the change is reverted and the latency is marked as fixed (it is never updated again). The initial latency estimate counts as the first previous latency, so the heuristic is applied from the second update on.
+- **How it works**: If a latency change reverses direction compared to the previous change or if the latency does not change anymore, the change is reverted and the latency is marked as fixed (it is not updated from the cross-correlation again; like in the original RIDE it still shifts with the common centring of all latencies). The initial latency estimate counts as the first previous latency, so the heuristic is applied from the second update on.
 - **When to adjust**: Disable if you observe overly conservative latency tracking that prevents convergence.
 
 ### Heuristic 2: Convex Cross-Correlation Fix

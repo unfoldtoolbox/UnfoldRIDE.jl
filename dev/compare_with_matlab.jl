@@ -13,7 +13,7 @@
 # trials without an x-corr peak differ between the languages and MATLAB works on
 # slightly shorter component windows.
 
-using HDF5, DataFrames, DataFramesMeta, Statistics, Unfold
+using HDF5, DataFrames, DataFramesMeta, Statistics, Unfold, Random
 # use the installed/developed package if the active environment has it, else the local sources
 if isnothing(Base.find_package("UnfoldRIDE"))
     include(joinpath(@__DIR__, "..", "src", "UnfoldRIDE.jl"))
@@ -117,7 +117,9 @@ end
 function main()
     file = joinpath(@__DIR__, "data", "matlab_ride_samp_face.h5")
     data, evts, epochs = load_samp_face(file)
-    cfg = samp_face_config()
+    # every run gets a fresh config: heuristic2_rng is mutable, a shared config would make the results depend on the run order
+    fresh_cfg() = samp_face_config(heuristic2_rng = MersenneTwister(1))
+    cfg = fresh_cfg()
 
     # sanity check of the import: re-epoching must give back the original epochs
     evts_s = @subset(evts, :event .== 'S')
@@ -128,18 +130,18 @@ function main()
     ch44_file = joinpath(@__DIR__, "data", "matlab_results_ch44.h5")
 
     # ClassicMode, all channels (shared latencies in MATLAB)
-    t = @elapsed r_classic = ride_algorithm(ClassicMode, data, evts, cfg)
+    t = @elapsed r_classic = ride_algorithm(ClassicMode, data, evts, fresh_cfg())
     println("ClassicMode, 65 channels: $(round(t, digits = 1)) s")
     results_classic = r_classic isa Tuple ? r_classic[1] : r_classic
     compare_to_matlab("ClassicMode (all channels)", results_classic, all_file)
 
     # ClassicMode, channel 44 only
-    r44 = ride_algorithm(ClassicMode, data[44:44, :], evts, cfg)
+    r44 = ride_algorithm(ClassicMode, data[44:44, :], evts, fresh_cfg())
     r44 = r44 isa Tuple ? r44[1] : r44
     compare_to_matlab("ClassicMode (channel 44)", r44, ch44_file; channels = [1])
 
     # UnfoldMode, all channels
-    t = @elapsed r_unfold = ride_algorithm(UnfoldMode, data, evts, cfg)
+    t = @elapsed r_unfold = ride_algorithm(UnfoldMode, data, evts, fresh_cfg())
     println("UnfoldMode, 65 channels: $(round(t, digits = 1)) s")
     compare_to_matlab("UnfoldMode (all channels)", r_unfold[1], all_file)
     return nothing

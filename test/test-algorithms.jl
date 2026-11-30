@@ -730,3 +730,53 @@ end
     # the latencies are centred on the nominal latency of the C component
     @test abs(median(initial.latency) - UnfoldRIDE.c_nominal_start(cfg)) <= 0.5
 end
+
+@testset "default 4 Hz cross-correlation recovers the simulation" begin
+    # all other simulation tests use xcorr_lowpass = 8 Hz; this one keeps the defaults (4 Hz, Woody start, heuristic 4,
+    # epochwise prefilter, released final windows, post-processing) so that the default path is covered
+    sim_inputs = simulation_inputs()
+    sim_inputs.noise = PinkNoise(; noiselevel = 1)
+    data, evts, data_clean, evts_clean, data_clean_s, data_clean_r, data_clean_c =
+        simulate_default_plus_clean(sim_inputs)
+    evts_without_c = @subset(evts, :event .!= 'C')
+    evts_s = @subset(evts, :event .== 'S')
+    true_c_latency = Dict(zip(evts_s.latency, @subset(evts, :event .== 'C').latency .- evts_s.latency))
+    evts_clean_s = @subset(evts_clean, :event .== 'S')
+
+    function clean_erp(x, cfg)
+        epoched = Unfold.epoch(data = x, tbl = evts_clean_s, τ = cfg.epoch_range, sfreq = cfg.sfreq)[1]
+        _, epoched = Unfold.drop_missing_epochs(evts_clean_s, epoched)
+        return vec(mean(epoched, dims = 3))
+    end
+    similarity(a, b) = findmax(xcorr(normalize(a), normalize(b)))[1]
+
+    for mode in (ClassicMode, UnfoldMode)
+        cfg = RideConfig(
+            sfreq = 100,
+            s_range = [-0.2, 0.4],
+            r_range = [0, 0.8],
+            c_range = [-0.4, 0.4],
+            c_estimation_range = [0.2, 0.9],
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+            iteration_limit = 5,
+            heuristic2_rng = MersenneTwister(1),
+        )
+        @test cfg.xcorr_lowpass == 4.0
+        output = ride_algorithm(mode, data, evts_without_c, cfg)
+        results = output[1] isa Vector ? output[1][1] : output[1]
+        events_tbl = output[2]
+
+        # measured (seed 1234): Classic S 0.95 R 0.99 C 0.90, Unfold S 0.89 R 0.99 C 0.90
+        @test similarity(clean_erp(data_clean_s, cfg), results.s_erp) > 0.85
+        @test similarity(clean_erp(data_clean_r, cfg), results.r_erp) > 0.95
+        @test similarity(clean_erp(data_clean_c, cfg), results.c_erp) > 0.8
+
+        # the estimated C latencies follow the simulated ones (measured r: Classic 0.74, Unfold 0.44)
+        s_latencies = @subset(events_tbl, :event .== 'S').latency
+        c_latencies = @subset(events_tbl, :event .== 'C').latency
+        estimated = Float64.(c_latencies .- s_latencies)
+        simulated = Float64[true_c_latency[s] for s in s_latencies]
+        @test cor(estimated, simulated) > 0.3
+    end
+end

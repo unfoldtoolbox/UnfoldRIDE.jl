@@ -23,6 +23,7 @@ RideConfig(
     heuristic4::Bool = true
     filtering::Tuple{Bool,Bool} = (true, true)
     epochwise_prefilter::Bool = true
+    epoch_mean_removal::Bool = false
     initial_latency_method::Symbol = :woody
     xcorr_lowpass::Float64 = 4.0
     taper_fraction::Float64 = 0.2
@@ -123,8 +124,13 @@ During the algorithm two filters are applied to the data. By default, both filte
 
 ### `epochwise_prefilter`
 - **Parameter**: `epochwise_prefilter::Bool = true` (ClassicMode only)
-- **How it works**: Like in the original RIDE, the 20 Hz filter of `filtering[2]` is applied to every epoch (`epoch_range` around the S events) separately and the mean of every epoch is removed. Samples outside the epochs keep the 20 Hz filtered continuous data; where epochs overlap, the later epoch is used. With `false` the continuous data is filtered (the behaviour of earlier versions, and always the case in UnfoldMode, whose deconvolution needs the continuous data).
+- **How it works**: Like in the original RIDE, the 20 Hz filter of `filtering[2]` is applied to every epoch (`epoch_range` around the S events) separately. Samples outside the epochs keep the 20 Hz filtered continuous data; where epochs overlap, the filtered epochs are averaged. With `false` the continuous data is filtered (the behaviour of earlier versions, and always the case in UnfoldMode, whose deconvolution needs the continuous data).
 - **When to adjust**: Set it to `false` if your epochs overlap a lot.
+
+### `epoch_mean_removal`
+- **Parameter**: `epoch_mean_removal::Bool = false` (ClassicMode only, used with `epochwise_prefilter`)
+- **How it works**: The original RIDE also removes the mean of every filtered epoch. It only sees the epochs: a component window that is shifted beyond the end of the epoch meets zero padding. UnfoldRIDE works on continuous data, where windows of late C components and of the R component of slow trials reach into the data around the epoch, and overlapping epochs share samples. Removing the mean per epoch would then create steps at the epoch boundaries, so it is off by default.
+- **When to adjust**: Set it to `true` for epoched data that was joined to a continuous signal with zeros between the epochs, e.g. the sample data of the original RIDE: the mean-free epochs then match the zero gaps like the zero padding of the original RIDE. On the sample data this is needed to reproduce the MATLAB latencies (83 % instead of 75 % within ±2 samples, see [Differences to the original RIDE](13-differences_to_original_ride.md)).
 
 ## ClassicMode decomposition
 These options only affect `ClassicMode`, the iterative decomposition that is replaced by the deconvolution in `UnfoldMode`.

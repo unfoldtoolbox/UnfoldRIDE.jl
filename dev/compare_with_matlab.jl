@@ -60,6 +60,7 @@ function samp_face_config(; kwargs...)
         tukey_window = [0.1, 0.9],
         epoch_range = [-0.1, 0.998],      # 550 samples, like the MATLAB epochs
         iteration_limit = 4,
+        epoch_mean_removal = true,        # the epochs are joined with zero gaps, like the zero padding of MATLAB RIDE
         kwargs...,
     )
 end

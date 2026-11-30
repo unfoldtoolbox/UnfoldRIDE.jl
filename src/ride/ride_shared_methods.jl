@@ -1185,10 +1185,14 @@ end
     filter_epochs_before(filtered, raw_data, evts_s, cfg::RideConfig)
 
 Apply the 20 Hz low-pass filter of the decomposition to every epoch separately, like the original RIDE: every epoch
-(`cfg.epoch_range` around the S events) of the unfiltered data is filtered on its own ([`lowpass_filter`](@ref)) and its
-mean is removed. The filtered epochs are written into a copy of `filtered` (the continuous 20 Hz filtered data, see
-[`filter_before`](@ref)), so samples outside the epochs keep the continuous filter. Where epochs overlap, the later epoch
-is used. Does nothing if `cfg.filtering[2]` or `cfg.epochwise_prefilter` is false.
+(`cfg.epoch_range` around the S events) of the unfiltered data is filtered on its own ([`lowpass_filter`](@ref)). The
+filtered epochs are written into a copy of `filtered` (the continuous 20 Hz filtered data, see [`filter_before`](@ref)),
+so samples outside the epochs keep the continuous filter. Where epochs overlap, the filtered epochs are averaged.
+By default the mean of the epochs is kept: component windows (C at late latencies, R of slow trials) can reach beyond the
+epoch into the continuously filtered data, and overlapping epochs share samples, so removing the mean per epoch would create
+steps at the epoch boundaries. With `cfg.epoch_mean_removal` the mean of every epoch is removed like in the original RIDE,
+which suits epoched data joined with zeros between the epochs (the mean-free epochs then match the zero gaps).
+Does nothing if `cfg.filtering[2]` or `cfg.epochwise_prefilter` is false.
 
 # Arguments
 - `filtered::Matrix{Float64}`: Continuous filtered data of shape (channels, samples).
@@ -1203,21 +1207,23 @@ function filter_epochs_before(filtered, raw_data, evts_s, cfg::RideConfig)
     if !(cfg.filtering[2] && cfg.epochwise_prefilter)
         return filtered
     end
-    result = copy(filtered)
     first_offset = round(Int, cfg.epoch_range[1] * cfg.sfreq)
     n = window_length(cfg.epoch_range, cfg.sfreq)
-    previous_end = typemin(Int)
-    for latency in sort(round.(Int, evts_s.latency))
+    summed = zeros(size(filtered))
+    counts = zeros(Int, size(filtered, 2))
+    for latency in round.(Int, evts_s.latency)
         epoch = (latency+first_offset):(latency+first_offset+n-1)
         (first(epoch) < 1 || last(epoch) > size(raw_data, 2)) && continue
-        if first(epoch) <= previous_end
-            @debug "Epochs overlap at sample $(first(epoch)), the later epoch is used for the 20 Hz filtered data"
-        end
-        previous_end = last(epoch)
         for c in axes(raw_data, 1)
             x = raw_data[c, epoch]
-            result[c, epoch] = lowpass_filter(x, 20, cfg.sfreq) .- mean(x)
+            summed[c, epoch] .+=
+                lowpass_filter(x, 20, cfg.sfreq) .- (cfg.epoch_mean_removal ? mean(x) : 0.0)
         end
+        counts[epoch] .+= 1
     end
+    any(>(1), counts) && @debug "Epochs overlap, the 20 Hz filtered epochs are averaged where they overlap"
+    result = copy(filtered)
+    covered = counts .> 0
+    result[:, covered] = summed[:, covered] ./ counts[covered]'
     return result
 end

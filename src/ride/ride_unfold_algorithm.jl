@@ -43,7 +43,8 @@ function ride_algorithm(
     ##
 
     ## initial C latency estimation, the same as in ClassicMode
-    c_latencies_df = initial_peak_estimation(data, evts_s, cfg)
+    # (on the unfiltered data like the original RIDE, the estimation low-passes the data on its own)
+    c_latencies_df = initial_peak_estimation(raw_data, evts_s, cfg)
     evts_c = build_c_evts_table(c_latencies_df, evts_s, cfg)
     c_latencies_history = (prev = deepcopy(c_latencies_df), prev_prev = nothing)
     ##
@@ -79,11 +80,12 @@ function ride_algorithm(
         ##
 
         ## update C latencies via pattern matching and apply heuristics (the same as in ClassicMode)
+        # the template is detrended and tapered like the C component of ClassicMode
         c_latencies_history = update_latencies_from_residue!(
             c_latencies_df,
             c_latencies_history,
             residue,
-            c_erp,
+            c_template_from_unfold(c_erp, cfg),
             evts_s,
             cfg,
         )

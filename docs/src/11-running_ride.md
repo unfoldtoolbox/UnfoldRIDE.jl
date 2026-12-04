@@ -31,7 +31,24 @@ resultsClassic = ride_algorithm(ClassicMode, data_noisy, evts_without_c, cfg)[1]
 resultsUnfold = ride_algorithm(UnfoldMode, data_noisy, evts_without_c, cfg)[1]
 ```
 
-And that's it. Now, we can plot the results of both algorithm modes.
+And that's it. The most important things to know about what happens:
+
+- The C latencies are first estimated with Woody's method in the `c_estimation_range` (as the original RIDE does). The centre of this range is the C onset of the median trial, the `c_range` is placed around it.
+- Then `iteration_limit` iterations of decomposition and latency update follow, the last one being the final pass on the unfiltered data. After the cross-correlation of the C component with the residue (data minus S and R) the latencies are updated with the help of the heuristics.
+- The final components are baseline corrected, S gets the baseline level of the ERP and the C component absorbs the residue, see [The Config Struct](12-the_config_struct.md).
+
+### Multichannel data
+Pass a matrix of size `channels x timepoints` to estimate the C latencies from all channels: The cross-correlations are averaged over the channels, so all channels share one latency per trial (like in the original RIDE), the components are estimated per channel. `ClassicMode` returns one `RideResults` per channel; `UnfoldMode` returns `results, events, model`, where `results` has one entry per channel.
+
+```julia
+resultsClassic = ride_algorithm(ClassicMode, data, evts_without_c, cfg) # one RideResults per channel
+resultsUnfold, evts_with_c, model = ride_algorithm(UnfoldMode, data, evts_without_c, cfg)
+```
+
+### Comparing with the original RIDE
+The folder `dev` of the repository contains a script that runs the original MATLAB RIDE (`MATLAB_RIDE_export.m`) and one (`compare_with_matlab.jl`) that compares the latencies and components of both implementations on the sample data of the original RIDE.
+
+Now, we can plot the results of both algorithm modes.
 
 ![Results for Classic and Unfold RIDE](https://github.com/unfoldtoolbox/UnfoldRIDE.jl/blob/main/docs/images/classicAndUnfoldTutorialResults.png "Results of running Classic and Unfold RIDE on the simulated dataset.")
 <details>

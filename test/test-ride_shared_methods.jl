@@ -1,5 +1,6 @@
 include("../src/ride/ride_shared_methods.jl")
 include("../src/ride/ride_classic_methods.jl")
+include("../src/ride/ride_unfold_methods.jl")
 
 @testset "ride_shared_methods.jl" begin
 
@@ -387,6 +388,47 @@ end
     @test filter_before(data, cfg_nofilter)[1] == data
 end
 
+@testset "filter_epochs_before" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    rng = MersenneTwister(3)
+    raw = randn(rng, 2, 1000) .+ 5 # offset, removed in every epoch
+    filtered, _ = filter_before(raw, cfg)
+    evts_s = DataFrame(event = ['S', 'S'], latency = [101, 501])
+    result = filter_epochs_before(filtered, raw, evts_s, cfg)
+    @test size(result) == size(raw)
+    # every epoch (-0.3 s to 1.6 s = 191 samples) is filtered on its own and its mean is removed
+    for (c, s) in Iterators.product(1:2, evts_s.latency)
+        epoch = (s-30):(s+160)
+        @test result[c, epoch] ≈ lowpass_filter(raw[c, epoch], 20, cfg.sfreq) .- mean(raw[c, epoch])
+        @test abs(mean(result[c, epoch])) < 0.1
+    end
+    # outside the epochs the continuous filter is kept
+    outside = setdiff(1:1000, union(71:261, 471:661))
+    @test result[:, outside] == filtered[:, outside]
+    # the epochs are the same as cut by Unfold.epoch
+    epoched = Unfold.epoch(data = result, tbl = evts_s, τ = cfg.epoch_range, sfreq = cfg.sfreq)[1]
+    @test epoched[1, :, 1] ≈ lowpass_filter(raw[1, 71:261], 20, cfg.sfreq) .- mean(raw[1, 71:261])
+
+    # overlapping epochs: the later epoch is used
+    evts_overlap = DataFrame(event = ['S', 'S'], latency = [101, 201])
+    result_overlap = filter_epochs_before(filtered, raw, evts_overlap, cfg)
+    @test result_overlap[1, 171:361] ≈ lowpass_filter(raw[1, 171:361], 20, cfg.sfreq) .- mean(raw[1, 171:361])
+
+    # disabled
+    cfg_off = reconstruct(cfg, epochwise_prefilter = false)
+    @test filter_epochs_before(filtered, raw, evts_s, cfg_off) == filtered
+    cfg_nofilter = reconstruct(cfg, filtering = (true, false))
+    @test filter_epochs_before(filtered, raw, evts_s, cfg_nofilter) == filtered
+end
+
 
 @testset "multichannel latency estimation" begin
     kernel = hanning(20)
@@ -649,9 +691,54 @@ end
         @test length(xc) == n_trials
         @test length(xc[1]) == length(c_search_range(cfg_f))
         @test mean(abs.(m .- expected_latencies)) < 2
-        # normalised correlation
-        @test all(maximum.(xc) .<= 1.01)
+        # the curve is detrended after the normalised cross-correlation (like the original RIDE), so its values are
+        # not bounded by 1, but every epoch has a clear positive peak
+        @test all(isfinite, reduce(vcat, xc))
+        @test all(maximum.(xc) .> 0)
     end
+
+    # the template is an epoch with the C component at its expected position (zeros elsewhere), like the original RIDE
+    cfg_nf = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        filtering = (false, false),
+    )
+    xc, m, onset = c_pattern_matching(data, template, evts, cfg_nf)
+    epoched, _ = Unfold.epoch(data = data, tbl = evts, τ = cfg_nf.epoch_range, sfreq = cfg_nf.sfreq)
+    epoched = Float64.(epoched)
+    start = c_nominal_start(cfg_nf)
+    for e in axes(epoched, 3)
+        epoched[1, :, e] = detrend_linear(
+            epoched[1, :, e],
+            cfg_nf.taper_fraction;
+            window = (start+1):(start+size(template, 2)),
+        )
+    end
+    full_template = epoch_template(template, start, size(epoched, 2))
+    xc_ref, m_ref, onset_ref = findxcorrpeak(
+        epoched,
+        full_template;
+        normalized = true,
+        lags = (first(c_search_range(cfg_nf))-start):(last(c_search_range(cfg_nf))-start),
+        curve_filter = x -> detrend_linear(x, cfg_nf.taper_fraction),
+        filter_lags = -(size(epoched, 2) ÷ 2):(size(epoched, 2) ÷ 2),
+    )
+    @test xc ≈ xc_ref
+    @test m == m_ref .+ start
+    @test onset == onset_ref - start
+end
+
+@testset "epoch_template" begin
+    c = [1.0 2.0 3.0; 4.0 5.0 6.0]
+    @test epoch_template(c, 2, 7) == [0 0 1 2 3 0 0; 0 0 4 5 6 0 0]
+    # parts outside the epoch are cut off
+    @test epoch_template(c, 5, 7) == [0 0 0 0 0 1 2; 0 0 0 0 0 4 5]
+    @test epoch_template(c, -1, 4) == [2 3 0 0; 5 6 0 0]
 end
 
 @testset "clip_r_range" begin
@@ -814,7 +901,9 @@ end
     @test history.prev == latencies_df
     @test history.prev !== latencies_df
     @test history.prev_prev == initial
-    @test all(0.1 .< latencies_df.correlation .<= 1)
+    # the correlation of every accepted latency is recorded (a peak of the detrended curve, not bounded by 1)
+    @test all(isfinite, latencies_df.correlation)
+    @test all(latencies_df.correlation .> 0)
     first_update = deepcopy(latencies_df)
 
     history = update_latencies_from_residue!(latencies_df, history, residue, c_erp, evts, cfg)
@@ -823,4 +912,75 @@ end
     # the same data and template do not change the latencies anymore, so heuristic 1 fixes them
     @test latencies_df.latency == first_update.latency
     @test all(latencies_df.fixed)
+end
+
+@testset "lowpass_filter is a sharp frequency domain filter" begin
+    sfreq = 500
+    t = (0:399) ./ sfreq
+    passed = sin.(2π .* 3 .* t)
+    removed = sin.(2π .* 8 .* t)
+    y = lowpass_filter(passed .+ removed, 4, sfreq)
+    @test length(y) == 400
+    # in the interior the 3 Hz oscillation is kept and the 8 Hz oscillation is removed
+    @test std(y[100:300] .- passed[100:300]) < 0.05
+    # the mean (offset) is kept
+    @test lowpass_filter(fill(2.0, 100), 4, sfreq) ≈ fill(2.0, 100)
+    @test_throws AssertionError lowpass_filter(randn(10), 300, sfreq)
+end
+
+@testset "findxcorrpeak filter_lags" begin
+    kernel = reshape(hanning(20), 1, :)
+    x = zeros(120)
+    x[41:60] = hanning(20)
+    data = reshape(x, 1, :, 1)
+
+    # the curve filter (here: subtract the mean) is only applied to the part of the curve given by filter_lags
+    curve_filter = c -> c .- mean(c)
+    xc_part, m_part, onset_part =
+        findxcorrpeak(data, kernel; curve_filter = curve_filter, filter_lags = 20:60)
+    @test length(xc_part[1]) == 41
+    @test onset_part == 1 - 20
+    @test m_part == [40]
+    xc_raw = findxcorrpeak(data, kernel)[1][1]
+    part = xc_raw[(20+20):(60+20)] # index = latency + kernel length
+    @test xc_part[1] ≈ part .- mean(part)
+
+    # lags and filter_lags are combined: the peak search is limited to both
+    xc_both, m_both, onset_both = findxcorrpeak(data, kernel; filter_lags = 20:60, lags = 30:50)
+    @test length(xc_both[1]) == 21
+    @test onset_both == 1 - 30
+    @test m_both == [40]
+    @test length(findxcorrpeak(data, kernel; filter_lags = 20:60, lags = 0:100)[1][1]) == 41
+end
+
+@testset "c_template_from_unfold" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    n = 41
+    bump = [exp(-((i - 21) / 6)^2) for i = 1:n]
+    # an offset and a slope, as a deconvolution can produce (C does not go to zero at its window edges)
+    c_erp = vcat((bump .+ 0.5 .+ 0.01 .* (1:n))', (2 .* bump .- 0.3)')
+    template = c_template_from_unfold(c_erp, cfg)
+    @test size(template) == size(c_erp)
+    # the edges are tapered to zero
+    @test all(abs.(template[:, [1, n]]) .< 1e-10)
+    # every channel is detrended over its window and tapered, like the C component of ClassicMode
+    taper = tukey(n, 2 * cfg.taper_fraction)
+    for c = 1:2
+        @test template[c, :] ≈ detrend_linear(c_erp[c, :], cfg.taper_fraction) .* taper
+    end
+    # the shape of the component is kept
+    @test cor(template[1, :], bump) > 0.95
+    # the input is not changed
+    @test c_erp[1, 1] ≈ bump[1] + 0.5 + 0.01
+
+    # no detrending/tapering with taper_fraction = 0
+    @test c_template_from_unfold(c_erp, reconstruct(cfg, taper_fraction = 0.0)) === c_erp
 end

@@ -36,7 +36,8 @@ function ride_algorithm(
     # During the last iteration the original data is used.
     data, raw_data = filter_before(data, cfg)
 
-    data_epoched, evts_s, evts_r, evts, number_epochs = prepare_epoch_info(data, evts, cfg)
+    # the ERP and the components are post-processed relative to the unfiltered data
+    data_epoched, evts_s, evts_r, evts, number_epochs = prepare_epoch_info(raw_data, evts, cfg)
     cfg = clip_r_range(cfg, evts_s, evts_r)
     raw_erp = mean(data_epoched, dims = 3)[:, :, 1]
     ##
@@ -44,31 +45,48 @@ function ride_algorithm(
     ## initial C latency estimation, the same as in ClassicMode
     c_latencies_df = initial_peak_estimation(data, evts_s, cfg)
     evts_c = build_c_evts_table(c_latencies_df, evts_s, cfg)
-    c_latencies_df_prev_prev = nothing
-    c_latencies_df_prev = deepcopy(c_latencies_df)
+    c_latencies_history = (prev = deepcopy(c_latencies_df), prev_prev = nothing)
     ##
 
     ## iteration start
-    for i in range(1, cfg.iteration_limit)
-        ## decompose data into S, R and C components using the current C latencies
+    s_erp, r_erp, c_erp, model = nothing, nothing, nothing, nothing
+    for iteration = 1:cfg.iteration_limit
+        # the last iteration is the final pass, also if (almost) all latencies are fixed
+        final = iteration == cfg.iteration_limit || latencies_converged(c_latencies_df)
         evts_with_c = sort(vcat(evts, evts_c), [:latency])
+
+        if final
+            # Do a last model fit with the final C latencies to get the final S, R and C ERPs on the original data;
+            # this one should always be done without the robust solver
+            final_fit_keys = (
+                :fit,
+                :contrasts,
+                :eventcolumn,
+                :show_progress,
+                :eventfields,
+                :show_warnings,
+            )
+            final_fit_kwargs = (; (k => v for (k, v) in pairs(kwargs) if k ∈ final_fit_keys)...)
+            @debug "Running final model fit with final C latencies"
+            @debug final_fit_kwargs
+            s_erp, r_erp, c_erp, _, model =
+                unfold_decomposition(raw_data, evts_with_c, cfg; fit_kwargs = final_fit_kwargs)
+            break
+        end
+
+        ## decompose data into S, R and C components using the current C latencies
         s_erp, r_erp, c_erp, residue, model = unfold_decomposition(data, evts_with_c, cfg; fit_kwargs = fit_kwargs, residue_data = raw_data)
         ##
 
-        ## update C latencies via pattern matching and apply heuristics
-        xcorr, m, onset = c_pattern_matching(residue, c_erp, evts_s, cfg)
-        update_c_latencies!(
+        ## update C latencies via pattern matching and apply heuristics (the same as in ClassicMode)
+        c_latencies_history = update_latencies_from_residue!(
             c_latencies_df,
-            c_latencies_df_prev,
-            c_latencies_df_prev_prev,
-            xcorr,
-            m,
-            onset,
+            c_latencies_history,
+            residue,
+            c_erp,
+            evts_s,
             cfg,
         )
-
-        c_latencies_df_prev_prev = deepcopy(c_latencies_df_prev)
-        c_latencies_df_prev = deepcopy(c_latencies_df)
         evts_c = build_c_evts_table(c_latencies_df, evts_s, cfg)
         ##
 
@@ -87,22 +105,6 @@ function ride_algorithm(
         end
     end
 
-    # Do a last model fit with the final C latencies to get the final S, R and C ERPs; this one should always be done without the robust solver
-    evts_with_c = sort(vcat(evts, evts_c), [:latency])
-    fit_keys = (
-        :fit,
-        :contrasts,
-        :eventcolumn,
-        :show_progress,
-        :eventfields,
-        :show_warnings,
-    )
-    fit_kwargs = (; (k => v for (k, v) in pairs(kwargs) if k ∈ fit_keys)...)
-    @debug "Running final model fit with final C latencies"
-    @debug fit_kwargs
-    s_erp, r_erp, c_erp, _, model = unfold_decomposition(raw_data, evts_with_c, cfg; fit_kwargs = fit_kwargs)
-
-
     results = Vector{RideResults}()
     for i in axes(data, 1)
         r = create_results(
@@ -112,7 +114,9 @@ function ride_algorithm(
             r_erp[i, :],
             c_erp[i, :],
             c_latencies_df,
-            cfg,
+            cfg;
+            evts_c = evts_c,
+            data_length = size(raw_data, 2),
         )
         r.interim_results = interim_results[i]
         push!(results, r)

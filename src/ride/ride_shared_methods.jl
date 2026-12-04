@@ -119,7 +119,7 @@ For multichannel data (channels, samples) one latency table is estimated for all
 - `cfg::RideConfig`: Configuration for the RIDE algorithm.
 
 # Returns
-- `latencies_df::DataFrame` : DataFrame containing the estimated latencies for every epoch and a fixed=false column. Latencies are from the start of the epoch to the beginning of the c_range.
+- `latencies_df::DataFrame` : DataFrame containing the estimated latencies for every epoch, a fixed=false column and the (so far) best cross-correlation value of every epoch (`correlation`, -Inf for now). Latencies are from the start of the epoch to the beginning of the c_range.
 """
 function initial_peak_estimation(
     data_continous::Array{Float64},
@@ -157,7 +157,7 @@ function initial_peak_estimation(
         # Format latency to be from epoch start to the start of the c_range window
         c_latencies[a] = range_start - 1 + maximum - 1 + round(Int, cfg.c_range[1] * cfg.sfreq)
     end
-    latencies_df = DataFrame(latency = c_latencies, fixed = false)
+    latencies_df = DataFrame(latency = c_latencies, fixed = false, correlation = -Inf)
     return latencies_df
 end
 
@@ -270,29 +270,34 @@ function woody_latency_estimation(data_epoched::Array{Float64,3}, cfg::RideConfi
         curves[t] = detrend_linear(curve, cfg.taper_fraction)
     end
 
-    # peak nearest to the zero lag; random lag if there is no peak
+    # peak nearest to the zero lag (heuristic 3 with all peaks competing), random latency if there is no peak (heuristic 2)
     zero_lag = max_lag + 1
-    lags = zeros(Int, n_trials)
-    has_peak = falses(n_trials)
-    for t = 1:n_trials
-        peaks = findmaxima(curves[t]).indices
-        if !isempty(peaks)
-            lags[t] = peaks[argmin(abs.(peaks .- zero_lag))] - zero_lag
-            has_peak[t] = true
-        end
-    end
-    standard_deviation = count(has_peak) > 1 ? std(lags[has_peak]) : 0.0
-    for t in findall(.!has_peak)
-        lags[t] = clamp(
-            round(Int, standard_deviation * randn(cfg.heuristic2_rng)),
-            -max_lag,
-            max_lag,
-        )
-    end
+    nominal = c_nominal_start(cfg)
+    onset = zero_lag - nominal
+    latencies_df = DataFrame(
+        latency = [findmax(c)[2] - onset for c in curves],
+        fixed = false,
+        correlation = -Inf,
+    )
+    latencies_df_nominal = DataFrame(latency = fill(nominal, n_trials), fixed = false)
+    heuristic3_pick_closest_xcorr_peak!(
+        latencies_df,
+        latencies_df_nominal,
+        curves;
+        equality_threshold = 0.0,
+        onset = onset,
+    )
+    heuristic2_randomize_latency_on_convex_xcorr!(
+        latencies_df,
+        latencies_df_nominal,
+        curves,
+        cfg.heuristic2_rng;
+        onset = onset,
+    )
 
-    # centre the lags on their median
-    lags .-= round(Int, median(lags))
-    return DataFrame(latency = c_nominal_start(cfg) .+ lags, fixed = false)
+    # centre the latencies on the nominal latency
+    center_latencies!(latencies_df, cfg)
+    return latencies_df
 end
 
 """
@@ -332,8 +337,11 @@ end
 """
     heuristic1_monoton_latency_changes!(latencies_df::DataFrame, latencies_df_old::DataFrame, latencies_df_old_old::DataFrame)
 
-Assure that the changes in the latencies are monotonic, i.e. they always change in one direction.
-If a non monotonic change is detected, revert the change and set the latency as fixed in the DataFrame.
+Assure that the latencies converge, i.e. they keep changing in one direction.
+If the change reverses its direction or if the latency does not change anymore, the change is reverted
+(the previous latency is kept) and the latency is set as fixed in the DataFrame: it is never updated again.
+Like in the original RIDE the initial latency estimate counts as the first previous latency,
+so the heuristic is first applied in the second update.
 
 # Arguments
 - `latencies_df::DataFrame`: The current latencies DataFrame.
@@ -351,65 +359,76 @@ function heuristic1_monoton_latency_changes!(
         end
         prev_change = latencies_df_old.latency[i] - latencies_df_old_old.latency[i]
         new_change = row.latency - latencies_df_old.latency[i]
-        if prev_change > 0 && new_change < 0 || prev_change < 0 && new_change > 0
+        # a change in the opposite direction or no change (at least one of the changes is zero)
+        if prev_change * new_change <= 0
             row.latency = latencies_df_old.latency[i]
             row.fixed = true
-            @debug "heuristic1 reverted non-monoton latency change for epoch $i"
+            @debug "heuristic1 fixed the latency of epoch $i (latency evolution reversed or converged)"
         end
     end
 end
 
 """
-    heuristic2_randomize_latency_on_convex_xcorr!(latencies_df, latencies_df_old, xcorr, rng = MersenneTwister(1234),)
+    heuristic2_randomize_latency_on_convex_xcorr!(latencies_df, latencies_df_old, xcorr, rng = MersenneTwister(1234); onset = nothing)
 
 Assure that the cross correlation is not convex, randomize the latency if it is.
 
 Check if the cross correlation is convex by searching for peaks in the cross correlation.
-When no peak is found, the xcorrelation is considered convex and 
-the latency is randomized with a gaussian distribution over the previous latencies.
+When no peak is found, the cross correlation is considered convex and the latency is drawn from a gaussian
+distribution around the median of the latencies of the epochs that do have a peak, with the standard deviation of
+these latencies (like the original RIDE). The latency is not fixed, so it can still change in the next iteration.
 
 # Arguments
 - `latencies_df::DataFrame`: The current latencies DataFrame.
-- `latencies_df_old::DataFrame`: The previous latencies DataFrame. 
-    Used to calculate the gaussian distribution for the randomization.
+- `latencies_df_old::DataFrame`: The previous latencies DataFrame. Only used if fewer than two epochs
+    have a peak, then the median and standard deviation of the previous latencies are used.
 - `xcorr::Vector{Vector{Float64}}`: Cross correlation results for every epoch.
 
 # Keyword arguments
 - `rng::AbstractRNG = MersenneTwister(1234)`: RNG used for random latency generation.
+- `onset::Union{Nothing,Int} = nothing`: Onset of the kernel used in the cross correlation. If given, the random
+    latencies are kept in the range of latencies covered by the cross correlation.
 """
 function heuristic2_randomize_latency_on_convex_xcorr!(
     latencies_df::DataFrame,
     latencies_df_old::DataFrame,
     xcorr::Vector{Vector{Float64}},
-    rng::AbstractRNG = MersenneTwister(1234),
+    rng::AbstractRNG = MersenneTwister(1234);
+    onset::Union{Nothing,Int} = nothing,
 )
     @assert size(latencies_df, 1) == size(xcorr, 1) "latencies_df and xcorr must have the same size"
-    ##you cannot calculate a standard deviation with less than 2 values
-    standard_deviation = std(latencies_df_old.latency)
-    if (isnan(standard_deviation))
-        standard_deviation = 1
+    convex = [isempty(findmaxima(x).indices) for x in xcorr]
+    active = .!latencies_df.fixed
+    with_peak = active .& .!convex
+    if count(with_peak) > 1
+        standard_deviation = std(latencies_df.latency[with_peak])
+        centre = median(latencies_df.latency[with_peak])
+    else
+        ##you cannot calculate a standard deviation with less than 2 values
+        standard_deviation = std(latencies_df_old.latency)
+        if isnan(standard_deviation)
+            standard_deviation = 1
+        end
+        centre = median(latencies_df_old.latency)
     end
-    normal_distribution = Normal(mean(latencies_df_old.latency), standard_deviation)
-    for (i, row) in enumerate(eachrow(latencies_df))
-        if row.fixed
-            continue
+    for i in findall(active .& convex)
+        latency = round(Int, centre + standard_deviation * randn(rng))
+        if !isnothing(onset)
+            latency = clamp(latency, 1 - onset, length(xcorr[i]) - onset)
         end
-        maxima = findmaxima(xcorr[i])
-        maxima_length = length(maxima.indices)
-        if maxima_length == 0
-            row.latency = round(Int, rand(rng, normal_distribution))
-            row.fixed = true
-            @debug "heuristic2 randomized latency for epoch $i"
-        end
+        latencies_df.latency[i] = latency
+        @debug "heuristic2 randomized latency for epoch $i"
     end
 end
 
 """
-    heuristic3_pick_closest_xcorr_peak!(latencies_df::DataFrame, latencies_df_old::DataFrame, xcorr::Vector{Vector{Float64}}; equality_threshold::Float64 = 0.9, onset::Int64 = 0)
+    heuristic3_pick_closest_xcorr_peak!(latencies_df::DataFrame, latencies_df_old::DataFrame, xcorr::Vector{Vector{Float64}}; equality_threshold::Float64 = 0.0, onset::Int64 = 0)
 
 Check for multiple "competing" peaks in the cross correlation and pick the closest one to the previous latency.
 
-Any peak with a value > maximum * equality_threshold is considered a competing peak.
+Any peak with a value > maximum * equality_threshold is considered a competing peak. By default
+(`equality_threshold = 0`) all peaks compete, like in the original RIDE: the peak nearest to the previous latency
+is chosen, whatever its height. Epochs without any peak keep the latency of the maximum of the cross correlation.
 Latencies marked as fixed are skipped.
 
 # Arguments
@@ -419,7 +438,7 @@ Latencies marked as fixed are skipped.
 - `xcorr::Vector{Vector{Float64}}`: Cross correlation results for every epoch.
 
 # Keyword arguments (if needed)
-- `equality_threshold::Float64 = 0.9`: Threshold to determine which peaks are considered as competing.
+- `equality_threshold::Float64 = 0.0`: Threshold to determine which peaks are considered as competing.
     Any peak with a value > maximum * equality_threshold is considered a competing peak, with maximum being the highest peak.
     The threshold must be between 0 and 1; with 0 all peaks are competing peaks.
 - `onset::Int64 = 0`: Onset of the kernel used in the cross correlation. Used to bring the latencies into the proper format.
@@ -428,7 +447,7 @@ function heuristic3_pick_closest_xcorr_peak!(
     latencies_df::DataFrame,
     latencies_df_old::DataFrame,
     xcorr::Vector{Vector{Float64}};
-    equality_threshold::Float64 = 0.9,
+    equality_threshold::Float64 = 0.0,
     onset::Int64 = 0,
 )
     @assert size(latencies_df, 1) == size(xcorr, 1) "latencies_df and xcorr must have the same size"
@@ -440,7 +459,7 @@ function heuristic3_pick_closest_xcorr_peak!(
             continue
         end
         maxima = findmaxima(xcorr[i])
-        if isempty(maxima)
+        if isempty(maxima.indices)
             continue
         end
         maximum_value = findmax(maxima.heights)[1]
@@ -477,9 +496,12 @@ end
 
 Update the C latencies from the cross correlation results and apply the enabled heuristics.
 
-The latency of every non-fixed epoch is set to the maximum of its cross correlation. Heuristic 1
-needs the two previous latency tables, heuristics 2 and 3 the previous one. They are skipped if
-the respective tables are `nothing` (first iterations). Finally the latencies are centred on the nominal
+The latency of every non-fixed epoch is set to the maximum of its cross correlation. Heuristic 3 then
+selects the peak closest to the previous latency and heuristic 2 randomizes latencies without a peak. The
+latencies are centred and heuristic 1 checks the evolution of the latency. Heuristic 4 finally only accepts latencies
+with an improved cross-correlation value. Heuristic 1 needs the two previous
+latency tables, heuristics 2 and 3 the previous one. They are skipped if the respective tables are `nothing`
+(first iterations). Finally the latencies are centred on the nominal
 latency, see [`center_latencies!`](@ref).
 
 # Arguments
@@ -506,23 +528,7 @@ function update_c_latencies!(
         row.latency = maxima[i]
     end
 
-    if cfg.heuristic1 && !isnothing(latencies_df_prev) && !isnothing(latencies_df_prev_prev)
-        heuristic1_monoton_latency_changes!(
-            latencies_df,
-            latencies_df_prev,
-            latencies_df_prev_prev,
-        )
-    end
-
-    if cfg.heuristic2 && !isnothing(latencies_df_prev)
-        heuristic2_randomize_latency_on_convex_xcorr!(
-            latencies_df,
-            latencies_df_prev,
-            xcorr,
-            cfg.heuristic2_rng,
-        )
-    end
-
+    # heuristics 3 and 2 select the peak and randomize the latency if there is none
     if cfg.heuristic3 && !isnothing(latencies_df_prev)
         heuristic3_pick_closest_xcorr_peak!(
             latencies_df,
@@ -533,8 +539,74 @@ function update_c_latencies!(
         )
     end
 
+    if cfg.heuristic2 && !isnothing(latencies_df_prev)
+        heuristic2_randomize_latency_on_convex_xcorr!(
+            latencies_df,
+            latencies_df_prev,
+            xcorr,
+            cfg.heuristic2_rng;
+            onset = onset,
+        )
+    end
+
+    # cross-correlation value at the new latencies
+    correlations = [
+        row.fixed ? -Inf : xcorr[i][row.latency+onset] for
+        (i, row) in enumerate(eachrow(latencies_df))
+    ]
+
+    # the new latencies are relative to the median, then heuristic 1 checks the latency evolution
+    center_latencies!(latencies_df, cfg)
+
+    if cfg.heuristic1 && !isnothing(latencies_df_prev) && !isnothing(latencies_df_prev_prev)
+        heuristic1_monoton_latency_changes!(
+            latencies_df,
+            latencies_df_prev,
+            latencies_df_prev_prev,
+        )
+    end
+
+    if cfg.heuristic4 && hasproperty(latencies_df, :correlation)
+        # without a previous table all latencies are accepted (no correlation was recorded yet)
+        latencies_df_old = isnothing(latencies_df_prev) ? deepcopy(latencies_df) : latencies_df_prev
+        heuristic4_require_improved_correlation!(latencies_df, latencies_df_old, correlations)
+    end
+
     center_latencies!(latencies_df, cfg)
     return nothing
+end
+
+"""
+    heuristic4_require_improved_correlation!(latencies_df::DataFrame, latencies_df_old::DataFrame, correlations::Vector{Float64})
+
+Only accept a new latency if its cross-correlation value is higher than the values of all earlier iterations;
+otherwise the previous latency is kept (but not fixed). Like the original RIDE this prevents a latency from
+moving to a worse match.
+
+# Arguments
+- `latencies_df::DataFrame`: The current latencies DataFrame. Its `correlation` column holds the best cross-correlation
+    value of every epoch so far (updated in place).
+- `latencies_df_old::DataFrame`: The previous latencies DataFrame, the latencies that are restored if the new one is rejected.
+- `correlations::Vector{Float64}`: The cross-correlation value of the new latency of every epoch.
+"""
+function heuristic4_require_improved_correlation!(
+    latencies_df::DataFrame,
+    latencies_df_old::DataFrame,
+    correlations::Vector{Float64},
+)
+    @assert size(latencies_df, 1) == size(correlations, 1) "latencies_df and correlations must have the same size"
+    @assert size(latencies_df, 1) == size(latencies_df_old, 1) "latencies_df and latencies_df_old must have the same size"
+    for (i, row) in enumerate(eachrow(latencies_df))
+        if row.fixed
+            continue
+        end
+        if correlations[i] > row.correlation
+            row.correlation = correlations[i]
+        else
+            row.latency = latencies_df_old.latency[i]
+            @debug "heuristic4 rejected the new latency of epoch $i (correlation did not improve)"
+        end
+    end
 end
 
 """

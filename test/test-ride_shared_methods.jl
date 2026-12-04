@@ -221,3 +221,270 @@ end
     )
     @test filter_before(data, cfg_nofilter)[1] == data
 end
+
+
+@testset "multichannel latency estimation" begin
+    kernel = hanning(20)
+    # two epochs with the pattern at different latencies, the second channel has a 2x amplitude
+    function make_epoch(latency)
+        x = zeros(100)
+        x[(latency+1):(latency+20)] = hanning(20)
+        return x
+    end
+    d = zeros(2, 100, 2)
+    for (e, latency) in enumerate([30, 60])
+        d[1, :, e] = make_epoch(latency)
+        d[2, :, e] = 2 .* make_epoch(latency)
+    end
+    kernel_two_channels = vcat(kernel', 2 .* kernel')
+
+    xc, m, onset = findxcorrpeak(d, kernel_two_channels)
+    @test m == [30, 60]
+    @test onset == 20
+    @test length(xc) == 2
+
+    # one channel gives the same result as the single channel method
+    xc1, m1, onset1 = findxcorrpeak(d[1:1, :, :], kernel_two_channels[1:1, :])
+    xc_single, m_single, onset_single = findxcorrpeak(d[1, :, :], kernel)
+    @test xc1 == xc_single
+    @test m1 == m_single
+
+    # the channels are averaged: a noisy channel does not change a clear peak in the other channel
+    d_noisy = copy(d)
+    d_noisy[2, :, :] .= 0
+    @test findxcorrpeak(d_noisy, kernel_two_channels)[2] == [30, 60]
+end
+
+@testset "initial_peak_estimation multichannel" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 1.2],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        initial_latency_method = :peak,
+    )
+    # three trials, a peak at a different latency in each
+    data = zeros(2, 1500)
+    evts = DataFrame(event = 'S', latency = [300, 800, 1200])
+    for (i, peak) in enumerate([60, 90, 120])
+        data[1, evts.latency[i] - 30 + peak] = 1.0
+        data[2, evts.latency[i] - 30 + peak] = -2.0
+    end
+
+    df = initial_peak_estimation(data, evts, cfg)
+    @test df isa DataFrame
+    @test size(df, 1) == 3
+    @test df.fixed == [false, false, false]
+    # both channels have the same peak positions, so the latencies equal the single channel ones
+    @test df.latency == initial_peak_estimation(data[1, :], evts, cfg).latency
+    # latencies of consecutive trials differ by the peak shifts
+    @test diff(df.latency) == [30, 30]
+end
+
+@testset "update_c_latencies!" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        heuristic1 = false,
+        heuristic2 = false,
+        heuristic3 = false,
+    )
+    xc = [hanning(50), hanning(50)]
+    latencies_df = DataFrame(latency = [10, 10], fixed = [false, true])
+    # fixed latencies are not updated, all others are set to the maximum of the xcorr
+    update_c_latencies!(latencies_df, nothing, nothing, xc, [25, 25], 0, cfg)
+    # the latencies are centred on the nominal latency (their differences stay the same)
+    @test diff(latencies_df.latency) == [-15]
+    @test abs(median(latencies_df.latency) - c_nominal_start(cfg)) <= 0.5
+
+    @testset "center_latencies!" begin
+        df = DataFrame(latency = [10, 20, 33], fixed = false)
+        center_latencies!(df, cfg)
+        @test df.latency == [10, 20, 33] .- 20 .+ c_nominal_start(cfg)
+        @test median(df.latency) == c_nominal_start(cfg)
+    end
+end
+
+
+@testset "lowpass_filter and detrend_linear" begin
+    sfreq = 100
+    t = (0:299) ./ sfreq
+    slow = sin.(2π .* 1 .* t)
+    fast = sin.(2π .* 20 .* t)
+    filtered = lowpass_filter(slow .+ fast, 4, sfreq)
+    @test length(filtered) == 300
+    # the fast oscillation is removed, the slow one stays (apart from the edges)
+    @test cor(filtered[50:250], slow[50:250]) > 0.99
+    @test maximum(abs.(filtered[50:250] .- slow[50:250])) < 0.1
+    # works on short signals
+    @test length(lowpass_filter(randn(MersenneTwister(1), 20), 4, sfreq)) == 20
+
+    # linear trend is removed and the signal starts at zero
+    x = 3 .+ 0.5 .* (1:100) .+ sin.(2π .* (1:100) ./ 50)
+    y = detrend_linear(x, 0.2)
+    @test abs(mean(y[1:20])) < 1e-10
+    @test abs(mean(y[81:100]) - mean(y[1:20])) < 0.1 # the edges are on the same level
+    @test maximum(abs.(y)) < 2
+    # a window restricts the edges that determine the trend
+    z = detrend_linear(x, 0.2; window = 21:80)
+    @test abs(mean(z[21:32])) < 1e-8
+    @test abs(mean(z[69:80]) - mean(z[21:32])) < 0.1
+end
+
+@testset "woody latency estimation" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    @test cfg.initial_latency_method == :woody
+    @test_throws AssertionError RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        initial_latency_method = :nonsense,
+    )
+    # centre of c_estimation_range (0.55 s) + c_range[1] (-0.2 s), relative to the epoch start (-0.3 s)
+    @test c_nominal_start(cfg) == round(Int, (0.55 + 0.3 - 0.2) * 100)
+
+    # trials with a C-like bump at varying latencies (plus noise), two channels
+    rng = MersenneTwister(42)
+    n_trials = 40
+    shifts = rand(rng, -15:15, n_trials)
+    epoch_length = 191
+    gap = 200
+    data = zeros(2, gap + n_trials * (epoch_length + gap))
+    evts = DataFrame(event = Char[], latency = Int[])
+    for t = 1:n_trials
+        epoch_start = gap + (t - 1) * (epoch_length + gap) + 1
+        # epoch sample 86 is 0.55 s after the stimulus
+        bump = [exp(-((i - (86 + shifts[t])) / 8)^2) for i = 1:epoch_length]
+        data[1, epoch_start:(epoch_start+epoch_length-1)] = bump .+ 0.05 .* randn(rng, epoch_length)
+        data[2, epoch_start:(epoch_start+epoch_length-1)] = -0.5 .* bump .+ 0.05 .* randn(rng, epoch_length)
+        push!(evts, (event = 'S', latency = epoch_start + 30))
+    end
+
+    df = initial_peak_estimation(data, evts, cfg)
+    @test size(df, 1) == n_trials
+    @test df.fixed == fill(false, n_trials)
+    # the latencies are centred on the nominal position ...
+    @test abs(median(df.latency) - c_nominal_start(cfg)) <= 0.5
+    # ... and follow the true shifts (relative to their median)
+    @test cor(df.latency, shifts) > 0.9
+    @test mean(abs.((df.latency .- median(df.latency)) .- (shifts .- median(shifts)))) < 2
+
+    # the peak method finds the maximum, not centred
+    cfg_peak = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        initial_latency_method = :peak,
+    )
+    df_peak = initial_peak_estimation(data[1, :], evts, cfg_peak)
+    @test cor(df_peak.latency, shifts) > 0.9
+    # bump maximum at epoch sample 86 + shift (1-based) => start of the c_range at (85 + shift) - 20
+    @test mean(abs.(df_peak.latency .- (65 .+ shifts))) < 1
+end
+
+
+@testset "normalised and restricted xcorr" begin
+    kernel = reshape(hanning(20), 1, :)
+    x = zeros(120)
+    x[41:60] = 10 .* hanning(20)
+    x[81:100] = 10 .* hanning(20)
+    data = reshape(x, 1, :, 1)
+
+    xc, m, onset = findxcorrpeak(data, kernel; normalized = true)
+    # the epoch contains two copies of the kernel, so the normalised correlation is well below 1 but positive
+    @test maximum(xc[1]) ≤ 1.0
+    @test maximum(xc[1]) > 0.4
+    @test m[1] in (40, 80)
+
+    # restrict the latencies the peak is searched in
+    xc, m, onset = findxcorrpeak(data, kernel; lags = 60:100)
+    @test m == [80]
+    @test length(xc[1]) == 41
+    @test onset == 1 - 60
+    # index i of xc is latency i - onset
+    @test xc[1][80+onset] == maximum(xc[1])
+
+    # latencies outside of the possible range are ignored
+    xc, m, onset = findxcorrpeak(data, kernel; lags = -100:5)
+    @test length(xc[1]) == 5 + 19 + 1
+    @test first(m) <= 5
+
+    # curve_filter is applied to the cross-correlation before the range is selected
+    xc, m, onset = findxcorrpeak(data, kernel; curve_filter = x -> -x, lags = 0:100)
+    @test m[1] != 40 && m[1] != 80
+end
+
+@testset "c_search_range and c_pattern_matching" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.2, 0.2],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    # onset of C (centre of the c_range) in [0.2, 0.8] s => start of the window in [0.0, 0.6] s from the epoch start + 0.3 - 0.2
+    @test c_search_range(cfg) == 30:90
+
+    rng = MersenneTwister(7)
+    n_trials = 30
+    shifts = rand(rng, -15:15, n_trials)
+    epoch_length = 191
+    gap = 200
+    data = zeros(1, gap + n_trials * (epoch_length + gap))
+    evts = DataFrame(event = Char[], latency = Int[])
+    for t = 1:n_trials
+        epoch_start = gap + (t - 1) * (epoch_length + gap) + 1
+        bump = [exp(-((i - (86 + shifts[t])) / 8)^2) for i = 1:epoch_length]
+        drift = 0.02 .* (1:epoch_length) # slow linear drift in every epoch
+        data[1, epoch_start:(epoch_start+epoch_length-1)] =
+            bump .+ drift .+ 0.05 .* randn(rng, epoch_length)
+        push!(evts, (event = 'S', latency = epoch_start + 30))
+    end
+    template = reshape([exp(-((i - 21) / 8)^2) for i = 1:41], 1, :)
+    expected_latencies = 65 .+ shifts
+
+    for filtering in ((true, true), (false, false))
+        cfg_f = RideConfig(
+            sfreq = 100,
+            s_range = [0, 0.4],
+            r_range = [0, 0.4],
+            c_range = [-0.2, 0.2],
+            c_estimation_range = [0.2, 0.9],
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+            filtering = filtering,
+        )
+        xc, m, onset = c_pattern_matching(data, template, evts, cfg_f)
+        @test length(xc) == n_trials
+        @test length(xc[1]) == length(c_search_range(cfg_f))
+        @test mean(abs.(m .- expected_latencies)) < 2
+        # normalised correlation
+        @test all(maximum.(xc) .<= 1.01)
+    end
+end

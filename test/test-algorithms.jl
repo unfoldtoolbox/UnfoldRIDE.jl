@@ -20,6 +20,7 @@ using RobustModels
             r_range = [0, 0.8],
             c_range = [-0.4, 0.4], # change to -0.4 , 0.4 or something because it's attached to the latency of C
             c_estimation_range = [0.2, 0.9],
+            xcorr_lowpass = 8.0, # the simulated components are ~100 ms wide, more than a 4 Hz low-pass preserves
             tukey_window = [0.2, 0.8],
             epoch_range = [-0.3, 1.6],
             iteration_limit = 5,
@@ -299,4 +300,54 @@ end
     # channels are not merged: the second channel is a scaled copy of the first one
     @test cor(results[1].raw_erp, results[2].raw_erp) > 0.99
     @test results[1].c_erp != results[2].c_erp
+end
+
+
+@testset "classic-ride multichannel" begin
+    sim_inputs = simulation_inputs()
+    sim_inputs.noise = PinkNoise(; noiselevel = 1)
+    data, evts, = simulate_default_plus_clean(sim_inputs)
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [-0.2, 0.4],
+        r_range = [0, 0.8],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        iteration_limit = 2,
+    )
+    evts_without_c = @subset(evts, :event .!= 'C')
+
+    data_two_channels = vcat(reshape(data, 1, :), reshape(3 .* data .+ 2, 1, :))
+    results = ride_algorithm(ClassicMode, data_two_channels, evts_without_c, cfg)
+    @test length(results) == 2
+    # the C latencies are estimated once for all channels
+    @test results[1].c_latencies == results[2].c_latencies
+    # a single channel run on the first channel gives a similar C latency estimate
+    single = ride_algorithm(ClassicMode, data, evts_without_c, cfg)[1]
+    @test length(single.c_latencies) == length(results[1].c_latencies)
+    @test cor(single.c_latencies, results[1].c_latencies) > 0.5
+end
+
+
+@testset "unfold residue is calculated from the given data" begin
+    sim_inputs = simulation_inputs()
+    sim_inputs.noise = PinkNoise(; noiselevel = 1)
+    data, evts, = simulate_default_plus_clean(sim_inputs)
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [-0.2, 0.4],
+        r_range = [0, 0.8],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    d = reshape(data, 1, :)
+    # the model is fitted on `d`, the residue of S and R can be taken from other (e.g. unfiltered) data
+    _, _, _, residue, _ = UnfoldRIDE.unfold_decomposition(d, evts, cfg; fit_kwargs = (;))
+    _, _, _, residue_other, _ =
+        UnfoldRIDE.unfold_decomposition(d, evts, cfg; fit_kwargs = (;), residue_data = d .+ 1)
+    @test residue_other ≈ residue .+ 1
 end

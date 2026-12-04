@@ -399,28 +399,52 @@ end
         epoch_range = [-0.3, 1.6],
     )
     rng = MersenneTwister(3)
-    raw = randn(rng, 2, 1000) .+ 5 # offset, removed in every epoch
+    raw = randn(rng, 2, 1000) .+ 5 # offset, kept in every epoch
     filtered, _ = filter_before(raw, cfg)
     evts_s = DataFrame(event = ['S', 'S'], latency = [101, 501])
     result = filter_epochs_before(filtered, raw, evts_s, cfg)
     @test size(result) == size(raw)
-    # every epoch (-0.3 s to 1.6 s = 191 samples) is filtered on its own and its mean is removed
+    # every epoch (-0.3 s to 1.6 s = 191 samples) is filtered on its own, its mean is kept
     for (c, s) in Iterators.product(1:2, evts_s.latency)
         epoch = (s-30):(s+160)
-        @test result[c, epoch] ≈ lowpass_filter(raw[c, epoch], 20, cfg.sfreq) .- mean(raw[c, epoch])
-        @test abs(mean(result[c, epoch])) < 0.1
+        @test result[c, epoch] ≈ lowpass_filter(raw[c, epoch], 20, cfg.sfreq)
+        @test mean(result[c, epoch]) ≈ mean(raw[c, epoch]) atol = 0.01
     end
     # outside the epochs the continuous filter is kept
     outside = setdiff(1:1000, union(71:261, 471:661))
     @test result[:, outside] == filtered[:, outside]
+    # no offset step at the epoch boundaries: the level (offset 5) is the same on both sides; with the mean removed
+    # in the epoch the step would be about 5
+    for c = 1:2, (inside, beyond) in ((71:80, 61:70), (252:261, 262:271))
+        @test abs(mean(result[c, inside]) - mean(result[c, beyond])) < 1
+    end
     # the epochs are the same as cut by Unfold.epoch
     epoched = Unfold.epoch(data = result, tbl = evts_s, τ = cfg.epoch_range, sfreq = cfg.sfreq)[1]
-    @test epoched[1, :, 1] ≈ lowpass_filter(raw[1, 71:261], 20, cfg.sfreq) .- mean(raw[1, 71:261])
+    @test epoched[1, :, 1] ≈ lowpass_filter(raw[1, 71:261], 20, cfg.sfreq)
 
-    # overlapping epochs: the later epoch is used
+    # overlapping epochs (71:261 and 171:361) are averaged where they overlap
     evts_overlap = DataFrame(event = ['S', 'S'], latency = [101, 201])
     result_overlap = filter_epochs_before(filtered, raw, evts_overlap, cfg)
-    @test result_overlap[1, 171:361] ≈ lowpass_filter(raw[1, 171:361], 20, cfg.sfreq) .- mean(raw[1, 171:361])
+    first_epoch = lowpass_filter(raw[1, 71:261], 20, cfg.sfreq)
+    second_epoch = lowpass_filter(raw[1, 171:361], 20, cfg.sfreq)
+    @test result_overlap[1, 71:170] ≈ first_epoch[1:100]
+    @test result_overlap[1, 171:261] ≈ (first_epoch[101:191] .+ second_epoch[1:91]) ./ 2
+    @test result_overlap[1, 262:361] ≈ second_epoch[92:191]
+    # independent of the order of the events
+    @test filter_epochs_before(filtered, raw, evts_overlap[[2, 1], :], cfg) ≈ result_overlap
+
+    # epoch_mean_removal: like the original RIDE the mean of every epoch is removed
+    cfg_demean = reconstruct(cfg, epoch_mean_removal = true)
+    result_demean = filter_epochs_before(filtered, raw, evts_s, cfg_demean)
+    for (c, s) in Iterators.product(1:2, evts_s.latency)
+        epoch = (s-30):(s+160)
+        @test result_demean[c, epoch] ≈ lowpass_filter(raw[c, epoch], 20, cfg.sfreq) .- mean(raw[c, epoch])
+    end
+    @test result_demean[:, outside] == filtered[:, outside]
+    # overlapping mean-free epochs are averaged as well
+    result_demean_overlap = filter_epochs_before(filtered, raw, evts_overlap, cfg_demean)
+    @test result_demean_overlap[1, 171:261] ≈
+          ((first_epoch[101:191] .- mean(raw[1, 71:261])) .+ (second_epoch[1:91] .- mean(raw[1, 171:361]))) ./ 2
 
     # disabled
     cfg_off = reconstruct(cfg, epochwise_prefilter = false)

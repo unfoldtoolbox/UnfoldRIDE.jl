@@ -41,9 +41,14 @@ trial if its cross-correlation value is higher than in all earlier iterations (t
 - `filtering::Tuple{Bool, Bool} = (true, true)`: A flag to enable/disable low-pass filtering of the data and of the C template (and of the cross-correlation curve) at `xcorr_lowpass` Hz (4 Hz by default) before/during the cross correlation (`filtering[1]`) and at 20Hz before decomposition iteration (`filtering[2]`). 
 Both are set to true by default, since these are the original RIDE defaults.
 - `epochwise_prefilter::Bool = true`: ClassicMode only. Like the original RIDE, the 20 Hz filter of `filtering[2]` is
-applied to every epoch (`epoch_range` around the S events) separately and removes the mean of every epoch; samples outside
-the epochs keep the 20 Hz filtered continuous data. Where epochs overlap, the later epoch is used. With `false` the continuous
-data is filtered (UnfoldMode always filters the continuous data).
+applied to every epoch (`epoch_range` around the S events) separately; samples outside the epochs keep the 20 Hz filtered
+continuous data. Where epochs overlap, the filtered epochs are averaged. With `false` the continuous data is filtered
+(UnfoldMode always filters the continuous data).
+- `epoch_mean_removal::Bool = false`: ClassicMode only, used with `epochwise_prefilter`. Also remove the mean of every epoch, like
+the original RIDE. Use it for epoched data that was joined to a continuous signal with zeros between the epochs (e.g. to reproduce
+the MATLAB results): there the mean-free epochs match the zero gaps like the zero padding of the original RIDE. Keep it `false` for
+continuous recordings: component windows that reach beyond the epoch (late C, R of slow trials) and overlapping epochs would see
+steps between the mean-free epochs and the surrounding data.
 - `initial_latency_method::Symbol = :woody`: How the initial C latencies are estimated: `:woody` (as in the original
 RIDE) cross-correlates the 4 Hz low-passed, detrended and tapered `c_estimation_range` of every trial with the
 average of all other trials and takes the peak closest to the zero lag; trials without a peak get a random
@@ -116,6 +121,7 @@ cfg = RideConfig(
     heuristic4::Bool = true
     filtering::Tuple{Bool,Bool} = (true, true)
     epochwise_prefilter::Bool = true
+    epoch_mean_removal::Bool = false
     initial_latency_method::Symbol = :woody
     xcorr_lowpass::Float64 = 4.0
     taper_fraction::Float64 = 0.2

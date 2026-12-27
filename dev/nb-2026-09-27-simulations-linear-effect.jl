@@ -18,48 +18,54 @@ end
 
 # ╔═╡ b43c1614-3d50-42ae-8b98-fec5980b8d66
 begin
-	import Pkg
+    import Pkg
     # activate a temporary environment
     Pkg.activate(mktempdir())
     Pkg.add([
-       # Pkg.PackageSpec(name="UnfoldSim"),
-        Pkg.PackageSpec(name="PlutoUI"),
-        Pkg.PackageSpec(name="Unfold"),
-        Pkg.PackageSpec(name="UnfoldMakie"),
-        Pkg.PackageSpec(name="UnfoldBIDS"),
-        Pkg.PackageSpec(name="DataFrames"),
-        Pkg.PackageSpec(name="DataFramesMeta"),
-        Pkg.PackageSpec(name="CSV"),
-        Pkg.PackageSpec(name="HDF5"),
-        Pkg.PackageSpec(name="Random"),
-        Pkg.PackageSpec(name="CairoMakie"),
-        Pkg.PackageSpec(name="Statistics"),
-        Pkg.PackageSpec(name="DSP"),
-        Pkg.PackageSpec(name="Colors"),
-        Pkg.PackageSpec(name="ColorSchemes"),
+        # Pkg.PackageSpec(name="UnfoldSim"),
+        Pkg.PackageSpec(name = "PlutoUI"),
+        Pkg.PackageSpec(name = "Unfold"),
+        Pkg.PackageSpec(name = "UnfoldMakie"),
+        Pkg.PackageSpec(name = "UnfoldBIDS"),
+        Pkg.PackageSpec(name = "DataFrames"),
+        Pkg.PackageSpec(name = "DataFramesMeta"),
+        Pkg.PackageSpec(name = "CSV"),
+        Pkg.PackageSpec(name = "HDF5"),
+        Pkg.PackageSpec(name = "Random"),
+        Pkg.PackageSpec(name = "CairoMakie"),
+        Pkg.PackageSpec(name = "Statistics"),
+        Pkg.PackageSpec(name = "DSP"),
+        Pkg.PackageSpec(name = "Colors"),
+        Pkg.PackageSpec(name = "ColorSchemes"),
     ])
 end
 
 # ╔═╡ 5c55af8d-7baa-4dea-9a1c-2564fd5645ca
-Pkg.add(url="https://github.com/unfoldtoolbox/UnfoldSim.jl",rev="feature-sequentialSamplingModels")
+Pkg.add(
+    url = "https://github.com/unfoldtoolbox/UnfoldSim.jl",
+    rev = "feature-sequentialSamplingModels",
+)
 
 # ╔═╡ 6aee3f78-4c4d-4147-bf1b-1bec7859cbb7
 Pkg.add([
-        Pkg.PackageSpec(url="https://github.com/unfoldtoolbox/UnfoldRIDE.jl", rev="tukey+filtering"),
-        ])
+    Pkg.PackageSpec(
+        url = "https://github.com/unfoldtoolbox/UnfoldRIDE.jl",
+        rev = "tukey+filtering",
+    ),
+])
 
 # ╔═╡ 94194cfa-720f-11f1-ae6e-1f0c5bc3f500
 begin
-	using UnfoldSim
-	using Unfold, UnfoldMakie
-	using UnfoldBIDS
-	using UnfoldRIDE
-	using DataFrames, DataFramesMeta, CSV
-	using Random
-	using CairoMakie # for plotting
-	using PlutoUI
-	using Statistics
-	using DSP
+    using UnfoldSim
+    using Unfold, UnfoldMakie
+    using UnfoldBIDS
+    using UnfoldRIDE
+    using DataFrames, DataFramesMeta, CSV
+    using Random
+    using CairoMakie # for plotting
+    using PlutoUI
+    using Statistics
+    using DSP
 end
 
 # ╔═╡ 7eb581c3-2c2c-4400-86b3-f4696ee0fe1c
@@ -86,17 +92,17 @@ md"""
 @bind c_amp PlutoUI.Select([5, 10, 20, 50, 100, -10, -5])
 
 # ╔═╡ 035ccc9b-b1fa-4cc9-9ae0-b79af2bd4910
-@bind s_amp PlutoUI.Select([0, 5, 10, 20, 50, 100]) 
+@bind s_amp PlutoUI.Select([0, 5, 10, 20, 50, 100])
 
 # ╔═╡ 9379625a-ed23-44e2-a11d-4d2e8920bc1f
 nl = 4
 
 # ╔═╡ 23865862-aeb3-42f9-9119-e3d9991a76e6
 begin
-	noise = PinkNoise(; noiselevel = nl)
-	#noise = NoNoise()
-	noise = ExponentialNoise(; noiselevel = nl, τ = 4)
-	#noise = IntrinsicNoise(10, sfreq, 10) # broken
+    noise = PinkNoise(; noiselevel = nl)
+    #noise = NoNoise()
+    noise = ExponentialNoise(; noiselevel = nl, τ = 4)
+    #noise = IntrinsicNoise(10, sfreq, 10) # broken
 end
 
 # ╔═╡ adf9ea1e-7120-49f0-bf36-9787c7ebc80f
@@ -115,7 +121,7 @@ end
 @bind hpf PlutoUI.Select([false, true])
 
 # ╔═╡ 4c258133-d406-4db7-9c6f-426bbc63070a
-@bind algo_filt PlutoUI.Select([(true, true),(true, false), (false, false), (false, true)])
+@bind algo_filt PlutoUI.Select([(true, true), (true, false), (false, false), (false, true)])
 
 # ╔═╡ 4715997f-2e4a-44fc-9dfd-6497a01e61b2
 #(true, false), (false, false), (false, true),(true, true)
@@ -126,7 +132,15 @@ md"""
 """
 
 # ╔═╡ d25e53d4-459c-49f1-aa1b-837da10e302a
-sequencedesign = RepeatDesign(SequenceDesign(SingleSubjectDesign(conditions=Dict(:cond=>[:A,:B], :continuous=>range(1, step=2, stop=10))),"SCR"),rep)
+sequencedesign = RepeatDesign(
+    SequenceDesign(
+        SingleSubjectDesign(
+            conditions = Dict(:cond=>[:A, :B], :continuous=>range(1, step = 2, stop = 10)),
+        ),
+        "SCR",
+    ),
+    rep,
+)
 
 # ╔═╡ f5a019fa-00ef-4398-8ce1-979e1fc509ee
 md"""
@@ -135,11 +149,21 @@ md"""
 
 # ╔═╡ 232dfd69-4877-438c-b4c5-3e3e8b3ed9ff
 begin
-	_my_prepare = (x, y) -> Unfold.prepare(collect(x), y) |> Unfold.prepare_XTX
+    _my_prepare = (x, y) -> Unfold.prepare(collect(x), y) |> Unfold.prepare_XTX
 
-    _my_solver!(Ĥ, data, Xt, R_xx, R_xy) = Ĥ .= coef(rlm(R_xx, Xt*data, MEstimator{TukeyLoss}(); initial_scale = :mad,method=:cg))
+    _my_solver!(Ĥ, data, Xt, R_xx, R_xy) =
+        Ĥ .= coef(
+            rlm(R_xx, Xt*data, MEstimator{TukeyLoss}(); initial_scale = :mad, method = :cg),
+        )
 
-    se_solver = (x, y) -> Unfold.solver_main(x, y; prepare_fun = 		_my_prepare,solver_fun! = _my_solver!, show_time = true,)
+    se_solver =
+        (x, y) -> Unfold.solver_main(
+            x,
+            y;
+            prepare_fun = _my_prepare,
+            solver_fun! = _my_solver!,
+            show_time = true,
+        )
 end
 
 # ╔═╡ 758ff988-68f9-4e28-b077-0a5c84b53230
@@ -149,12 +173,12 @@ md"""
 
 # ╔═╡ 9ba775f0-fcc7-44ef-b8ec-e95832b87afd
 begin
-	# Find real events
-	
-	path = "/store/projects/unfold_duration/local/P3_clean/"
-	specific_folder = nothing
-	task = nothing
-	csv_events = "/store/projects/unfold_duration/local/P3_clean/csv/"
+    # Find real events
+
+    path = "/store/projects/unfold_duration/local/P3_clean/"
+    specific_folder = nothing
+    task = nothing
+    csv_events = "/store/projects/unfold_duration/local/P3_clean/csv/"
 end
 
 # ╔═╡ 36c369e8-1d81-4943-89ce-d243bff8174e
@@ -167,39 +191,39 @@ md"""
 
 # ╔═╡ 39161940-9458-44e0-83d9-89219adac04d
 begin
-	p1 = LinearModelComponent(;
-    basis = p100(; sfreq = sfreq),
-    formula = @formula(0 ~ 1),
-    β = [s_amp],
-	)
-	
-	n1 = LinearModelComponent(;
-	    basis = n170(; sfreq = sfreq),
-	    formula = @formula(0 ~ 1),
-	    β = [s_amp],
-	)
-	
-	p3 = LinearModelComponent(;
-	    basis = UnfoldSim.hanning(0.2, 0.1, sfreq), # sfreq = 100 for the other bases
-	    formula = @formula(0 ~ 1 + continuous),
-	    β = [c_amp, 1],
-	)
+    p1 = LinearModelComponent(;
+        basis = p100(; sfreq = sfreq),
+        formula = @formula(0 ~ 1),
+        β = [s_amp],
+    )
 
-	cresp = LinearModelComponent(;
-	    #basis = UnfoldSim.hanning(Int(0.5 * sfreq)), # sfreq = 100 for the other bases
-		basis = UnfoldSim.hanning(0.2, 0.1, sfreq),
-	    formula = @formula(0 ~ 1),
-	    β = [r_amp],
-	    offset = -10*2.5,
-	)
-	
-	resp = LinearModelComponent(;
-	    #basis = UnfoldSim.hanning(Int(0.5 * sfreq)), # sfreq = 100 for the other bases
-		basis = UnfoldSim.hanning(0.2, 0.1, sfreq),
-	    formula = @formula(0 ~ 1),
-	    β = [r_amp],
-	    offset = -10*2.5,
-	)
+    n1 = LinearModelComponent(;
+        basis = n170(; sfreq = sfreq),
+        formula = @formula(0 ~ 1),
+        β = [s_amp],
+    )
+
+    p3 = LinearModelComponent(;
+        basis = UnfoldSim.hanning(0.2, 0.1, sfreq), # sfreq = 100 for the other bases
+        formula = @formula(0 ~ 1 + continuous),
+        β = [c_amp, 1],
+    )
+
+    cresp = LinearModelComponent(;
+        #basis = UnfoldSim.hanning(Int(0.5 * sfreq)), # sfreq = 100 for the other bases
+        basis = UnfoldSim.hanning(0.2, 0.1, sfreq),
+        formula = @formula(0 ~ 1),
+        β = [r_amp],
+        offset = -10*2.5,
+    )
+
+    resp = LinearModelComponent(;
+        #basis = UnfoldSim.hanning(Int(0.5 * sfreq)), # sfreq = 100 for the other bases
+        basis = UnfoldSim.hanning(0.2, 0.1, sfreq),
+        formula = @formula(0 ~ 1),
+        β = [r_amp],
+        offset = -10*2.5,
+    )
 end
 
 # ╔═╡ 13ea4788-6800-4f3b-95ef-12125c7c6f46
@@ -232,13 +256,13 @@ cfg = RideConfig(
     r_range = [-0.15, 0.2], # r locked
     c_range = [-0.4, 0.4], # mean-c_n-1 latency
     tukey_window = [0.2, 0.5],
-	formulas = [@formula(0 ~ 1), @formula(0 ~ 1), @formula(0 ~ 1 + continuous)],
+    formulas = [@formula(0 ~ 1), @formula(0 ~ 1), @formula(0 ~ 1 + continuous)],
     #the range in which the initial peak estimation for the C component is performed
     c_estimation_range = [0.25, 0.4],
     #the range for one epoch
     epoch_range = [-0.1, 1.2],
-	filtering = algo_filt,
-	save_interim_results = true
+    filtering = algo_filt,
+    save_interim_results = true,
 )
 
 # ╔═╡ a93faa72-819c-457b-9a51-bc9d430e89c4
@@ -247,21 +271,17 @@ md"""
 """
 
 # ╔═╡ 04152ac0-69ae-4a98-900c-9a7c82c635c9
-function hp_filter(    signal_to_filter::Vector{Float64},
-    filter_at,
-    sampling_rate::Int64,
-)
+function hp_filter(signal_to_filter::Vector{Float64}, filter_at, sampling_rate::Int64)
     responsetype = Highpass(0.1)
-	designmethod = Butterworth(4)
-	
-	b = filtfilt(digitalfilter(
-		responsetype, 
-		designmethod; 
-		fs=sampling_rate), 
-			 signal_to_filter)
+    designmethod = Butterworth(4)
+
+    b = filtfilt(
+        digitalfilter(responsetype, designmethod; fs = sampling_rate),
+        signal_to_filter,
+    )
 
     return b
-	
+
 end
 
 # ╔═╡ c229cfcd-1522-4fcc-93d2-9f2e04eaba92
@@ -275,107 +295,147 @@ md"""
 """
 
 # ╔═╡ 60a569c6-72ec-42a5-8a05-0616bcf4868e
-seq = UnfoldSim.SequenceOnset(Dict('S'=>LogNormalOnset(μ=4,σ=0.25),
-									   'C'=>UniformOnset(0.1*sfreq,0.25*sfreq),
-									   'R'=>UniformOnset(0.5*sfreq,0.6*sfreq)))
+seq = UnfoldSim.SequenceOnset(
+    Dict(
+        'S'=>LogNormalOnset(μ = 4, σ = 0.25),
+        'C'=>UniformOnset(0.1*sfreq, 0.25*sfreq),
+        'R'=>UniformOnset(0.5*sfreq, 0.6*sfreq),
+    ),
+)
 
 # ╔═╡ f16378da-9d1a-47fa-b3b3-468d812f6dee
-@bind seed PlutoUI.Slider(1:42;show_value=true)
+@bind seed PlutoUI.Slider(1:42; show_value = true)
 
 # ╔═╡ eb4b96bb-897a-48e9-85cf-c666c17a3386
 begin
 
-	
-	data, events =
-	    simulate(MersenneTwister(seed), sequencedesign, components,seq, noise)
-	idx = 3000:5000
-	
-	lines(idx, data[idx]) # plotting
-	lats = filter(:latency => <(idx[end]), filter(:latency => >(idx[1]), events))
-	@show size(lats)
-	vlines!(@rsubset(lats, :event == 'S')[:, :latency]; linestyle = :dash, label="S")
-	vlines!(@rsubset(lats, :event == 'C')[:, :latency]; linestyle = :dash, label="C")
-	vlines!(@rsubset(lats, :event == 'R')[:, :latency]; linestyle = :dash, label="R")
-	axislegend(current_axis())
-	current_figure()
+
+    data, events = simulate(MersenneTwister(seed), sequencedesign, components, seq, noise)
+    idx = 3000:5000
+
+    lines(idx, data[idx]) # plotting
+    lats = filter(:latency => <(idx[end]), filter(:latency => >(idx[1]), events))
+    @show size(lats)
+    vlines!(@rsubset(lats, :event == 'S')[:, :latency]; linestyle = :dash, label = "S")
+    vlines!(@rsubset(lats, :event == 'C')[:, :latency]; linestyle = :dash, label = "C")
+    vlines!(@rsubset(lats, :event == 'R')[:, :latency]; linestyle = :dash, label = "R")
+    axislegend(current_axis())
+    current_figure()
 end
 
 # ╔═╡ c8439f1e-89d5-43de-bf28-5ff960aeb68a
 begin
-	evts = @rsubset(events, :event == 'S' || :event == 'R')
+    evts = @rsubset(events, :event == 'S' || :event == 'R')
 
-	if hpf
-		d = hp_filter(data, 0.5, sfreq)
-	else
-		d = data
-	end
-	
-	disallowmissing!(evts)
-	#run the ride algorithm
-	#resultsClassic = ride_algorithm(ClassicMode, data_noisy, evts_without_c, cfg)
-	resultsUnfold, UnfoldEvts, model = ride_algorithm(UnfoldMode, d, evts, cfg)
+    if hpf
+        d = hp_filter(data, 0.5, sfreq)
+    else
+        d = data
+    end
 
-	resultsClassic, ClassicEvts = ride_algorithm(ClassicMode, d, evts, cfg)
+    disallowmissing!(evts)
+    #run the ride algorithm
+    #resultsClassic = ride_algorithm(ClassicMode, data_noisy, evts_without_c, cfg)
+    resultsUnfold, UnfoldEvts, model = ride_algorithm(UnfoldMode, d, evts, cfg)
+
+    resultsClassic, ClassicEvts = ride_algorithm(ClassicMode, d, evts, cfg)
 end;
 
 # ╔═╡ edfce652-a04c-4424-ab4e-b3dc34afe008
 let
-	colors = Makie.wong_colors()
+    colors = Makie.wong_colors()
 
-	
-	f = Figure()
-	ax1 = Axis(f[1, 1], ylabel = "S-comp",
-			   xticksvisible = false, 
-			   xticklabelsvisible = false, title = "Sub-"*string(sub))
-    ax2 = Axis(f[2, 1], ylabel = "Amplitude [μV]\nC-comp", 
-			   xticksvisible = false, 
-			   xticklabelsvisible = false)
-	ax3 = Axis(f[3, 1], ylabel = "R-comp", xlabel = "Time [sample point]")
 
-	all_ax = [ax1 ax2 ax3]
-	
+    f = Figure()
+    ax1 = Axis(
+        f[1, 1],
+        ylabel = "S-comp",
+        xticksvisible = false,
+        xticklabelsvisible = false,
+        title = "Sub-"*string(sub),
+    )
+    ax2 = Axis(
+        f[2, 1],
+        ylabel = "Amplitude [μV]\nC-comp",
+        xticksvisible = false,
+        xticklabelsvisible = false,
+    )
+    ax3 = Axis(f[3, 1], ylabel = "R-comp", xlabel = "Time [sample point]")
 
-	for i in 1:3
+    all_ax = [ax1 ax2 ax3]
 
-		if i == 1
-			lines!(all_ax[i], resultsClassic.s_erp_unpadded, color = colors[1], label = "ClassicRIDE")
-			lines!(all_ax[i], resultsUnfold[1].s_erp_unpadded, color = colors[2], label = "UnfoldRIDE")
-		elseif i == 2
-			lines!(all_ax[i], resultsClassic.c_erp_unpadded, color = colors[1], label = "ClassicRIDE")
-			lines!(all_ax[i], resultsUnfold[1].c_erp_unpadded, color = colors[2], label = "UnfoldRIDE")
-		else
-			lines!(all_ax[i], resultsClassic.r_erp_unpadded, color = colors[1], label = "ClassicRIDE")
-			lines!(all_ax[i], resultsUnfold[1].r_erp_unpadded, color = colors[2], label = "UnfoldRIDE")
-		end
-	end
 
-	axislegend(all_ax[1]; position = :lt)
-	linkyaxes!(all_ax...)
-	hidespines!.(all_ax, (:r, :t)...)
-	yspace = maximum(tight_yticklabel_spacing!, all_ax)
-	
-	all_ax[1].yticklabelspace = yspace
-	all_ax[2].yticklabelspace = yspace
-	all_ax[3].yticklabelspace = yspace
-	f
+    for i = 1:3
+
+        if i == 1
+            lines!(
+                all_ax[i],
+                resultsClassic.s_erp_unpadded,
+                color = colors[1],
+                label = "ClassicRIDE",
+            )
+            lines!(
+                all_ax[i],
+                resultsUnfold[1].s_erp_unpadded,
+                color = colors[2],
+                label = "UnfoldRIDE",
+            )
+        elseif i == 2
+            lines!(
+                all_ax[i],
+                resultsClassic.c_erp_unpadded,
+                color = colors[1],
+                label = "ClassicRIDE",
+            )
+            lines!(
+                all_ax[i],
+                resultsUnfold[1].c_erp_unpadded,
+                color = colors[2],
+                label = "UnfoldRIDE",
+            )
+        else
+            lines!(
+                all_ax[i],
+                resultsClassic.r_erp_unpadded,
+                color = colors[1],
+                label = "ClassicRIDE",
+            )
+            lines!(
+                all_ax[i],
+                resultsUnfold[1].r_erp_unpadded,
+                color = colors[2],
+                label = "UnfoldRIDE",
+            )
+        end
+    end
+
+    axislegend(all_ax[1]; position = :lt)
+    linkyaxes!(all_ax...)
+    hidespines!.(all_ax, (:r, :t)...)
+    yspace = maximum(tight_yticklabel_spacing!, all_ax)
+
+    all_ax[1].yticklabelspace = yspace
+    all_ax[2].yticklabelspace = yspace
+    all_ax[3].yticklabelspace = yspace
+    f
 end
 
 # ╔═╡ 510e2294-504d-4b8c-8081-6775a96df76a
 let
-	f = Figure()
-	ax1 = Axis(f[1,1], title="Results Unfold")
-	ax2 = Axis(f[2,1], title="Results Classic")
-	lines!(ax1, resultsUnfold[1].s_erp, label="S")
-	lines!(ax1, resultsUnfold[1].c_erp, label="C")
-	lines!(ax1, resultsUnfold[1].r_erp, label="R")
-	
-	lines!(ax2, resultsClassic.s_erp, label="S")
-	lines!(ax2, resultsClassic.c_erp, label="C")
-	lines!(ax2, resultsClassic.r_erp, label="R")
+    f = Figure()
+    ax1 = Axis(f[1, 1], title = "Results Unfold")
+    ax2 = Axis(f[2, 1], title = "Results Classic")
+    lines!(ax1, resultsUnfold[1].s_erp, label = "S")
+    lines!(ax1, resultsUnfold[1].c_erp, label = "C")
+    lines!(ax1, resultsUnfold[1].r_erp, label = "R")
 
-	linkaxes!(ax1, ax2)
-	axislegend(ax1)
-	current_figure()
+    lines!(ax2, resultsClassic.s_erp, label = "S")
+    lines!(ax2, resultsClassic.c_erp, label = "C")
+    lines!(ax2, resultsClassic.r_erp, label = "R")
+
+    linkaxes!(ax1, ax2)
+    axislegend(ax1)
+    current_figure()
 end
 
 # ╔═╡ d04674d8-4fec-4000-a732-77be82a4f378
@@ -397,7 +457,7 @@ let
 
 	UF = @rsubset(UnfoldEvts, :event == 'C').latency - @rsubset(tmp, :event == 'C').latency[1:end-1]
 	CL = @rsubset(ClassicEvts, :event == 'C').latency - @rsubset(tmp, :event == 'C').latency[1:end-1]
-	
+
 	lines!(ax1, UF, label = "UnfoldRIDE")
 	lines!(ax1, CL, label = "ClassicRIDE")
 	hlines!(ax1, [sqrt(mean(UF.^2))], label = "UnfoldRIDE RMSE")
@@ -449,43 +509,55 @@ md"""
 
 # ╔═╡ 170a45bf-dc86-4ae6-9df4-f414f2834669
 let
-	f = Figure()
-	ax = Axis(f[1,1])
-	col1 = ColorScheme(range(colorant"blue", colorant"orange", length=length(resultsClassic.interim_results)+1))
+    f = Figure()
+    ax = Axis(f[1, 1])
+    col1 = ColorScheme(
+        range(
+            colorant"blue",
+            colorant"orange",
+            length = length(resultsClassic.interim_results)+1,
+        ),
+    )
 
-	col2 = ColorScheme(range(colorant"green", colorant"red", length=length(resultsClassic.interim_results)+1))
-	
-	
-	for (i, it) in enumerate(resultsClassic.interim_results)
-		scatter!(ax, it.c_latencies, label="Iteration "* string(i), color=col1[i])
-	end
-	scatter!(ax, resultsClassic.c_latencies, label="Final latency", color=col1[end])
+    col2 = ColorScheme(
+        range(
+            colorant"green",
+            colorant"red",
+            length = length(resultsClassic.interim_results)+1,
+        ),
+    )
 
-	#ax2 = Axis(f[2,1])
-	
-	for (i, it) in enumerate(resultsUnfold[1].interim_results)
-		scatter!(ax, it.c_latencies, label="Iteration "* string(i), color=col2[i])
-	end
-	scatter!(ax, resultsUnfold[1].c_latencies, label="Final latency", color=col2[end])
 
-	#linkaxes!(ax, ax2)
-	axislegend(ax)
-	#axislegend(ax2)
-	f
+    for (i, it) in enumerate(resultsClassic.interim_results)
+        scatter!(ax, it.c_latencies, label = "Iteration " * string(i), color = col1[i])
+    end
+    scatter!(ax, resultsClassic.c_latencies, label = "Final latency", color = col1[end])
+
+    #ax2 = Axis(f[2,1])
+
+    for (i, it) in enumerate(resultsUnfold[1].interim_results)
+        scatter!(ax, it.c_latencies, label = "Iteration " * string(i), color = col2[i])
+    end
+    scatter!(ax, resultsUnfold[1].c_latencies, label = "Final latency", color = col2[end])
+
+    #linkaxes!(ax, ax2)
+    axislegend(ax)
+    #axislegend(ax2)
+    f
 end
 
 # ╔═╡ 73407145-9fea-454f-b03d-0651c1b2883f
 let
-	f = Figure()
-	ax = Axis(f[1,1])
-	
-	for (i, it) in enumerate(resultsUnfold[1].interim_results)
-		scatter!(ax, it.c_latencies, label="Iteration "* string(i))
-	end
-	scatter!(ax, resultsUnfold[1].c_latencies, label="Final latency")
+    f = Figure()
+    ax = Axis(f[1, 1])
 
-	axislegend(ax)
-	f
+    for (i, it) in enumerate(resultsUnfold[1].interim_results)
+        scatter!(ax, it.c_latencies, label = "Iteration " * string(i))
+    end
+    scatter!(ax, resultsUnfold[1].c_latencies, label = "Final latency")
+
+    axislegend(ax)
+    f
 end
 
 # ╔═╡ 1531239e-63db-4dbb-bcb5-1e44a0ce4592
@@ -498,17 +570,27 @@ md"""
 
 # ╔═╡ f9ce46d4-076a-40fb-a299-6c7046514c2e
 begin
-	efdict = Dict(:continuous => [1, 3, 6, 9])
+    efdict = Dict(:continuous => [1, 3, 6, 9])
 
-	ef = effects(efdict, model)
+    ef = effects(efdict, model)
 end
 
 # ╔═╡ be4b3fb1-bc20-451b-a21b-803d4ebd8bef
 let
-	plot_erp(@rsubset(ef, :eventname == 'C'), mapping = (; row = :eventname, color = :continuous, group = :continuous))
-	lines!(current_axis(), range(start=0, stop=0.8, length=length(resultsClassic.c_erp_unpadded)),resultsClassic.c_erp_unpadded, label="C Classic RIDE", color = :green, linestyle = :dash)
-	axislegend(current_axis())
-	current_figure()
+    plot_erp(
+        @rsubset(ef, :eventname == 'C'),
+        mapping = (; row = :eventname, color = :continuous, group = :continuous),
+    )
+    lines!(
+        current_axis(),
+        range(start = 0, stop = 0.8, length = length(resultsClassic.c_erp_unpadded)),
+        resultsClassic.c_erp_unpadded,
+        label = "C Classic RIDE",
+        color = :green,
+        linestyle = :dash,
+    )
+    axislegend(current_axis())
+    current_figure()
 end
 
 # ╔═╡ 6bf6730e-3a8d-47c7-a3f5-892c80b23a12
@@ -524,41 +606,45 @@ md"""
 
 # ╔═╡ c7c56a5d-8a24-47e2-88da-897619f463a9
 begin
-	rmse_cl = []
-	rmse_uf = []
-	for s in seeds
-	
-		subject = @rsubset(all_events, :subject .== sub)[1,:events]
-	
-		tmpl = subject[!, [:latency, :trialtype, :rt, :event]]
-		tmpl = insert_C_rows!(tmp)
-		design = MyManualDesign(tmpl)
+    rmse_cl = []
+    rmse_uf = []
+    for s in seeds
 
-		dat, evnts =
-	    simulate(MersenneTwister(s), design, components, MyManualOnset(), noise)
-		
-		evnts = @rsubset(evnts, :event == 'S' || :event == 'R')[:,sel_cols]
+        subject = @rsubset(all_events, :subject .== sub)[1, :events]
+
+        tmpl = subject[!, [:latency, :trialtype, :rt, :event]]
+        tmpl = insert_C_rows!(tmp)
+        design = MyManualDesign(tmpl)
+
+        dat, evnts =
+            simulate(MersenneTwister(s), design, components, MyManualOnset(), noise)
+
+        evnts = @rsubset(evnts, :event == 'S' || :event == 'R')[:, sel_cols]
 
 
-		if hpf
-			d2 = hp_filter(dat, 0.5, sfreq)
-		else
-			d2 = dat
-		end
-		
-		disallowmissing!(evnts,sel_cols)
-		#run the ride algorithm
-		#resultsClassic = ride_algorithm(ClassicMode, data_noisy, evts_without_c, cfg)
-		resultsUF, UFEvts, m = ride_algorithm(UnfoldMode, d2, evts, cfg)
-	
-		resultsCL, CLEvts = ride_algorithm(ClassicMode, d2, evts, cfg)
+        if hpf
+            d2 = hp_filter(dat, 0.5, sfreq)
+        else
+            d2 = dat
+        end
 
-		UF = @rsubset(UFEvts, :event == 'C').latency - @rsubset(tmpl, :event == 'C').latency[1:end-1]
-		CL = @rsubset(CLEvts, :event == 'C').latency - @rsubset(tmpl, :event == 'C').latency[1:end-1]
+        disallowmissing!(evnts, sel_cols)
+        #run the ride algorithm
+        #resultsClassic = ride_algorithm(ClassicMode, data_noisy, evts_without_c, cfg)
+        resultsUF, UFEvts, m = ride_algorithm(UnfoldMode, d2, evts, cfg)
 
-		push!(rmse_uf, sqrt(mean(UF.^2)))
-		push!(rmse_cl, sqrt(mean(CL.^2)))
-	end
+        resultsCL, CLEvts = ride_algorithm(ClassicMode, d2, evts, cfg)
+
+        UF =
+            @rsubset(UFEvts, :event == 'C').latency -
+            @rsubset(tmpl, :event=='C').latency[1:(end-1)]
+        CL =
+            @rsubset(CLEvts, :event == 'C').latency -
+            @rsubset(tmpl, :event=='C').latency[1:(end-1)]
+
+        push!(rmse_uf, sqrt(mean(UF .^ 2)))
+        push!(rmse_cl, sqrt(mean(CL .^ 2)))
+    end
 
 end
 
@@ -570,17 +656,24 @@ md"""
 # ╔═╡ 181c458e-baa3-4978-81a7-6919d39aaaaa
 begin
     categories = ["Classic", "Unfold"]
-    colors = ColorScheme(range(colorant"red", colorant"green", length=length(categories)))
-    
+    colors = ColorScheme(range(colorant"red", colorant"green", length = length(categories)))
+
     fig = Figure(size = (600, 400))
     ax = Axis(fig[1, 1], xticks = (1:length(categories), categories))
-    all =    [rmse_cl, rmse_uf] 
+    all = [rmse_cl, rmse_uf]
     for (indx, f) in enumerate(categories)
         datam = all[indx]
         a = fill(indx, length(datam))
-        boxplot!(ax, a, datam; whiskerwidth = 1, width = 0.35,
-            color = (colors[indx], 0.45), whiskercolor = (colors[indx], 1),
-            mediancolor = :black)
+        boxplot!(
+            ax,
+            a,
+            datam;
+            whiskerwidth = 1,
+            width = 0.35,
+            color = (colors[indx], 0.45),
+            whiskercolor = (colors[indx], 1),
+            mediancolor = :black,
+        )
     end
     fig
 

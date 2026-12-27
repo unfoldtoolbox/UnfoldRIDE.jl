@@ -94,8 +94,12 @@ function compare_to_matlab(name, results, matlab_file; channels = nothing)
     end
 
     # waveforms
-    for (label, key, field) in
-        (("S", "s", :s_erp), ("C", "c", :c_erp), ("R", "r", :r_erp), ("ERP", "erp", :raw_erp))
+    for (label, key, field) in (
+        ("S", "s", :s_erp),
+        ("C", "c", :c_erp),
+        ("R", "r", :r_erp),
+        ("ERP", "erp", :raw_erp),
+    )
         cs = Float64[]
         rs = Float64[]
         for (k, ch) in enumerate(channels)
@@ -121,7 +125,12 @@ function main()
 
     # sanity check of the import: re-epoching must give back the original epochs
     evts_s = @subset(evts, :event .== 'S')
-    re_epoched = Unfold.epoch(data = data[44:44, :], tbl = evts_s, τ = cfg.epoch_range, sfreq = cfg.sfreq)[1]
+    re_epoched = Unfold.epoch(
+        data = data[44:44, :],
+        tbl = evts_s,
+        τ = cfg.epoch_range,
+        sfreq = cfg.sfreq,
+    )[1]
     @assert re_epoched[1, :, 1] == epochs[:, 44, 1] "re-epoched data differs from the original epochs (S misplaced?)"
 
     all_file = joinpath(@__DIR__, "data", "matlab_results_all.h5")

@@ -58,15 +58,32 @@ using RobustModels
 
         _my_prepare = (x, y) -> Unfold.prepare(collect(x), y) |> Unfold.prepare_XTX
 
-        _my_solver!(Ĥ, data, Xt, R_xx, R_xy) = Ĥ .= coef(rlm(R_xx, Xt*data, MEstimator{TukeyLoss}(); initial_scale = :mad,method=:cg))
+        _my_solver!(Ĥ, data, Xt, R_xx, R_xy) =
+            Ĥ .= coef(
+                rlm(
+                    R_xx,
+                    Xt*data,
+                    MEstimator{TukeyLoss}();
+                    initial_scale = :mad,
+                    method = :cg,
+                ),
+            )
 
-        se_solver = (x, y) -> Unfold.solver_main(x, y; prepare_fun = _my_prepare,solver_fun! = _my_solver!, show_time = true,)
+        se_solver =
+            (x, y) -> Unfold.solver_main(
+                x,
+                y;
+                prepare_fun = _my_prepare,
+                solver_fun! = _my_solver!,
+                show_time = true,
+            )
 
         #remove the C events from the evts table, these will be estimated by the ride algorithm
         evts_without_c = @subset(evts, :event .!= 'C')
 
         #run the ride algorithm
-        r, _, model = ride_algorithm(UnfoldMode, data, evts_without_c, cfg; solver = se_solver)
+        r, _, model =
+            ride_algorithm(UnfoldMode, data, evts_without_c, cfg; solver = se_solver)
         #results = r[1]
         @test supertype(typeof(model)) == UnfoldModel{Float64}
     end

@@ -56,7 +56,7 @@ function unfold_decomposition(data, evts_with_c, cfg; fit_kwargs)
         ],
         evts_with_c,
         data;
-        fit_kwargs...,
+        fit_kwargs...
     )
     c_table = coeftable(m)
     erps = extract_erps_from_coeftable(c_table, size(data, 1), ['S', 'R', 'C'])

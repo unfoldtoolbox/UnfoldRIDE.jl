@@ -151,7 +151,10 @@ end
     data = reshape(collect(1.0:1000.0), (1, :))
 
     # all epochs fully covered: nothing is dropped
-    evts = DataFrame(event = ['S', 'R', 'S', 'R'], latency = [100, 150, 400, 480])
+    evts = DataFrame(
+        event = ['S', 'R', 'S', 'R'],
+        latency = [100, 150, 400, 480],
+    )
     data_epoched, evts_s, evts_r, evts_trimmed, n = prepare_epoch_info(data, evts, cfg)
     @test n == 2
     @test size(data_epoched) == (1, 191, 2)
@@ -171,7 +174,10 @@ end
     @test evts_trimmed.latency == [100, 150, 400, 480]
 
     # also works if the incomplete epoch is not the last one
-    evts = DataFrame(event = ['S', 'R', 'S', 'R'], latency = [10, 60, 400, 480])
+    evts = DataFrame(
+        event = ['S', 'R', 'S', 'R'],
+        latency = [10, 60, 400, 480],
+    )
     _, evts_s, evts_r, evts_trimmed, n = prepare_epoch_info(data, evts, cfg)
     @test n == 1
     @test evts_s.latency == [400]

@@ -8,7 +8,7 @@ Calculate the cross correlation between the data and the kernel for each epoch a
 - `kernel::Vector{Float64}`: Kernel to cross correlate with the data.
 
 # Keyword arguments
-- `window::Bool = false`: Apply a Hanning window to the kernel before cross-correlation,
+- `window::Bool = false`: Apply a Hanning window to the kernel before cross-correlation, 
     favoring central values of the kernel.
 
 # Returns
@@ -201,12 +201,12 @@ end
 Assure that the cross correlation is not convex, randomize the latency if it is.
 
 Check if the cross correlation is convex by searching for peaks in the cross correlation.
-When no peak is found, the xcorrelation is considered convex and
+When no peak is found, the xcorrelation is considered convex and 
 the latency is randomized with a gaussian distribution over the previous latencies.
 
 # Arguments
 - `latencies_df::DataFrame`: The current latencies DataFrame.
-- `latencies_df_old::DataFrame`: The previous latencies DataFrame.
+- `latencies_df_old::DataFrame`: The previous latencies DataFrame. 
     Used to calculate the gaussian distribution for the randomization.
 - `xcorr::Vector{Vector{Float64}}`: Cross correlation results for every epoch.
 
@@ -250,7 +250,7 @@ Latencies marked as fixed are skipped.
 
 # Arguments
 - `latencies_df::DataFrame`: The current latencies DataFrame.
-- `latencies_df_old::DataFrame`: The previous latencies DataFrame.
+- `latencies_df_old::DataFrame`: The previous latencies DataFrame. 
     Necessary to calculate the closest peak to the previous latency.
 - `xcorr::Vector{Vector{Float64}}`: Cross correlation results for every epoch.
 
@@ -387,7 +387,7 @@ function create_results(
     r_erp_padded = pad_erp_to_epoch_size(r_erp, median_r_latency, cfg)
     c_erp_padded = pad_erp_to_epoch_size(c_erp, median_c_latency, cfg)
 
-    #add the epoch range to the c_latencies as the output should be latency
+    #add the epoch range to the c_latencies as the output should be latency 
     #from stimulus onset, not from epoch onset
     c_latencies_from_stimulus_onset =
         round.(c_latencies_df.latency .+ (cfg.epoch_range[1] * cfg.sfreq)) # Rounding cause latency has to be in samples
@@ -562,7 +562,11 @@ Every channel (row of a matrix) is filtered separately.
 """
 function filter_before(data, cfg::RideConfig)
     if cfg.filtering[2]
-        filtered = mapslices(x -> dspfilter(x, 20, cfg.sfreq), data; dims = ndims(data))
+        filtered = mapslices(
+            x -> dspfilter(x, 20, cfg.sfreq),
+            data;
+            dims = ndims(data),
+        )
     else
         filtered = deepcopy(data)
     end

@@ -15,7 +15,7 @@ A re-implementation of the [RIDE](https://cns.hkbu.edu.hk/RIDE.html) algorithm i
 
 > [!WARNING]
 > This package is still in early development and should be seen as a beta version. While the algorithms seem to work in simulations we have seen some concerning results in real data applications.
-> Use at your own risk.
+> Use at your own risk. 
 
 ## Install
 
@@ -58,7 +58,7 @@ cfg = RideConfig(
     c_range = [-0.4, 0.4],
     # formulas used for S, R, and C component (in this order!); if not specified these will default to `@formula(0~1)`
     # Note that the interface will be more generalized in the near future
-    formulas = [@formula(0 ~ 1), @formula(0 ~ 1), @formula(0 ~ 1)]
+    formulas = [@formula(0 ~ 1), @formula(0 ~ 1), @formula(0 ~ 1)] 
     #the range in which the initial peak estimation for the C component is performed
     c_estimation_range = [0, 0.9],
     #the range for one epoch
@@ -77,7 +77,6 @@ resultsUnfold = ride_algorithm(UnfoldMode, data_noisy, evts_without_c, cfg)
 If you use UnfoldRIDE.jl in your work, please cite using the reference given in [CITATION.cff](https://github.com/unfoldtoolbox/UnfoldRIDE.jl/blob/main/CITATION.cff).
 
 ## Contributing
-
 Contributions are very welcome. These could be typos, bugreports, feature-requests, speed-optimization, new solvers, better code, better documentation.
 
 ### How-to Contribute

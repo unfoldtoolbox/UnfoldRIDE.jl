@@ -1,10 +1,5 @@
-ride_algorithm(
-    Modus::Type{UnfoldMode},
-    data::Array{Float64},
-    evts,
-    cfg::RideConfig;
-    kwargs...,
-) = ride_algorithm(Modus, reshape(data, (1, :)), evts, cfg; kwargs...)
+ride_algorithm(Modus::Type{UnfoldMode}, data::Array{Float64}, evts, cfg::RideConfig; kwargs...) =
+    ride_algorithm(Modus, reshape(data, (1, :)), evts, cfg; kwargs...)
 
 function ride_algorithm(
     Modus::Type{UnfoldMode},
@@ -54,7 +49,7 @@ function ride_algorithm(
         ],
         evts,
         data;
-        fit_kwargs...,
+        fit_kwargs...
     )
     c_table = coeftable(m)
     erps = extract_erps_from_coeftable(c_table, size(data, 1), ['S', 'R']) # This only really makes sense when we use intercept only models; otherwise only the final model are valid results
@@ -135,8 +130,7 @@ function ride_algorithm(
     for i in range(1, cfg.iteration_limit)
         ## decompose data into S, R and C components using the current C latencies
         evts_with_c = sort(vcat(evts, evts_c), [:latency])
-        s_erp, r_erp, c_erp, residue, model =
-            unfold_decomposition(data, evts_with_c, cfg; fit_kwargs = fit_kwargs)
+        s_erp, r_erp, c_erp, residue, model = unfold_decomposition(data, evts_with_c, cfg; fit_kwargs = fit_kwargs)
         ##
 
         ## update C latencies and apply heuristics
@@ -205,13 +199,18 @@ function ride_algorithm(
 
     # Do a last model fit with the final C latencies to get the final S, R and C ERPs; this one should always be done without the robust solver
     evts_with_c = sort(vcat(evts, evts_c), [:latency])
-    fit_keys =
-        (:fit, :contrasts, :eventcolumn, :show_progress, :eventfields, :show_warnings)
+    fit_keys = (
+        :fit,
+        :contrasts,
+        :eventcolumn,
+        :show_progress,
+        :eventfields,
+        :show_warnings,
+    )
     fit_kwargs = (; (k => v for (k, v) in pairs(kwargs) if k ∈ fit_keys)...)
     @debug "Running final model fit with final C latencies"
     @debug fit_kwargs
-    s_erp, r_erp, c_erp, _, model =
-        unfold_decomposition(raw_data, evts_with_c, cfg; fit_kwargs = fit_kwargs)
+    s_erp, r_erp, c_erp, _, model = unfold_decomposition(raw_data, evts_with_c, cfg; fit_kwargs = fit_kwargs)
 
 
     results = Vector{RideResults}()

@@ -7,7 +7,7 @@ If you want to use Classic/UnfoldRIDE we assume that your data has already been 
 > [!WARNING]
 > Your data must absolutely be preprocessed before using UnfoldRIDE; noisy data can have a drastic influence on variable component estimation.
 
-Additionaly, as opposed to the original [Matlab implementation of RIDE](https://github.com/guangouyang/RIDE), UnfoldRIDE works on continuous data (instead of epoched data). Thus your input data should typically be of `size() = channel x timepoints`.
+Additionaly, as opposed to the original [Matlab implementation of RIDE](https://github.com/guangouyang/RIDE), UnfoldRIDE works on continuous data (instead of epoched data). Thus your input data should typically be of `size() = channel x timepoints`. 
 
 ## Running Classic/ UnfoldRIDE
 
@@ -21,7 +21,7 @@ cfg = RideConfig(
     r_range = [0, 0.4],
     c_range = [-0.4, 0.4],
     tukey_window = [0.3, 0.8],
- c_estimation_range = [0.25, 0.55],
+	c_estimation_range = [0.25, 0.55],
     epoch_range = [-0.1, 1]
 )
 
@@ -48,7 +48,7 @@ begin
     s = lines!(resultsClassic.s_erp; color = "blue", label="S")
     c = lines!(resultsClassic.c_erp; color = "red", label="C")
     r = lines!(resultsClassic.r_erp; color = "green", label="R")
-
+    
     #plot unfold results
     ax = Axis(f[1, 2], yticks = -100:100, title="Unfold RIDE")
     raw = lines!(resultsUnfold.raw_erp; color = "black", linewidth = 3, label="ERP")
@@ -60,5 +60,4 @@ begin
     display(f)
 end
 ```
-
 </details>

@@ -40,3 +40,29 @@ function unfold_decomposition(data, evts_with_c, cfg; fit_kwargs, residue_data =
 
     return s_erp, r_erp, c_erp, residuals_without_SR, m
 end
+
+"""
+    c_template_from_unfold(c_erp::Matrix{Float64}, cfg::RideConfig)
+
+Prepare the C component of the Unfold deconvolution as template for the C latency estimation: every channel is linearly
+detrended over its window and tapered with a Tukey window (`alpha = 2 * cfg.taper_fraction`), like the C template of
+ClassicMode and the original RIDE. The deconvolution itself does not detrend or taper, so its C component usually does not
+go to zero at the edges of its window; in the full-epoch template of the cross-correlation these edges would act as steps.
+Returns `c_erp` unchanged if `cfg.taper_fraction` is 0. Only the template is changed, not the returned C component.
+
+# Arguments
+- `c_erp::Matrix{Float64}`: C component of shape (channels, samples).
+- `cfg::RideConfig`: Configuration for the RIDE algorithm.
+
+# Returns
+- The detrended and tapered C component, shape (channels, samples).
+"""
+function c_template_from_unfold(c_erp::Matrix{Float64}, cfg::RideConfig)
+    cfg.taper_fraction > 0 || return c_erp
+    taper = tukey(size(c_erp, 2), 2 * cfg.taper_fraction)
+    template = similar(c_erp)
+    for c in axes(c_erp, 1)
+        template[c, :] = detrend_linear(c_erp[c, :], cfg.taper_fraction) .* taper
+    end
+    return template
+end

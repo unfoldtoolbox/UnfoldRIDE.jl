@@ -115,14 +115,12 @@ cfg = RideConfig(
         sfreq = 500,
         s_range = [0, 0.5],
         r_range = [-0.3, 0.3], # as in the MATLAB example (MATLAB_RIDE_single_subject.m)
-        c_range = [-0.300, 0.700],
-        c_estimation_range = [0.1, 0.900],
-        tukey_window = [0.200, 0.800],
-        epoch_range = [-0.100, 1.000],
+        # C window [100, 900] ms of the MATLAB example: the centre of c_estimation_range is the C onset of the median trial
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.1, 0.9],
+        tukey_window = [0.1, 0.9],
+        epoch_range = [-0.100, 0.998], # 550 samples like the epochs of the sample data
         iteration_limit = 4,
-        heuristic1 = true,
-        heuristic2 = true,
-        heuristic3 = true,
         save_interim_results = true,
     )
 
@@ -131,17 +129,17 @@ cfg.filtering
 
 # ╔═╡ ccb18bc3-84ec-481e-abf0-584fbeea6b89
 begin
-    d = reshape(data[44, :], (1, :))
+    # all 65 channels share one latency table, like in the MATLAB example (use data[44:44, :] for a single channel; UnfoldMode takes a few minutes)
+    d = data
     
     #run the ride algorithm
     resultsUnfold, UnfoldEvts, model = ride_algorithm(UnfoldMode, d, evts, cfg)
 
     resultsClassic = ride_algorithm(ClassicMode, d, evts, cfg)
-    #plot_interim_results(data[44, :], evts, results[1], cfg)
 end
 
 # ╔═╡ 446bb549-9acf-440e-81bf-ebaf13aa5cc4
-resultsClassic[1]
+resultsClassic[44] # channel 44
 
 # ╔═╡ 146362ee-d655-4220-95bc-5b1d1a258c07
 md"""
@@ -156,7 +154,7 @@ let
 	f = Figure(;size = (600, 600))
 	ax1 = Axis(f[1, 1], ylabel = "S-comp",
 			   xticksvisible = false, 
-			   xticklabelsvisible = false, title = "Real example data")
+			   xticklabelsvisible = false, title = "Real example data (channel 44)")
     ax2 = Axis(f[2, 1], ylabel = "Amplitude [μV]\nC-comp", 
 			   xticksvisible = false, 
 			   xticklabelsvisible = false)
@@ -168,14 +166,14 @@ let
 	for i in 1:3
 
 		if i == 1
-			lines!(all_ax[i], resultsClassic[1].s_erp_unpadded, color = colors[1], label = "ClassicRIDE")
-			lines!(all_ax[i], resultsUnfold[1].s_erp_unpadded, color = colors[2], label = "UnfoldRIDE")
+			lines!(all_ax[i], resultsClassic[44].s_erp_unpadded, color = colors[1], label = "ClassicRIDE")
+			lines!(all_ax[i], resultsUnfold[44].s_erp_unpadded, color = colors[2], label = "UnfoldRIDE")
 		elseif i == 2
-			lines!(all_ax[i], resultsClassic[1].c_erp_unpadded, color = colors[1], label = "ClassicRIDE")
-			lines!(all_ax[i], resultsUnfold[1].c_erp_unpadded, color = colors[2], label = "UnfoldRIDE")
+			lines!(all_ax[i], resultsClassic[44].c_erp_unpadded, color = colors[1], label = "ClassicRIDE")
+			lines!(all_ax[i], resultsUnfold[44].c_erp_unpadded, color = colors[2], label = "UnfoldRIDE")
 		else
-			lines!(all_ax[i], resultsClassic[1].r_erp_unpadded, color = colors[1], label = "ClassicRIDE")
-			lines!(all_ax[i], resultsUnfold[1].r_erp_unpadded, color = colors[2], label = "UnfoldRIDE")
+			lines!(all_ax[i], resultsClassic[44].r_erp_unpadded, color = colors[1], label = "ClassicRIDE")
+			lines!(all_ax[i], resultsUnfold[44].r_erp_unpadded, color = colors[2], label = "UnfoldRIDE")
 		end
 	end
 
@@ -195,13 +193,13 @@ let
 	f = Figure()
 	ax1 = Axis(f[1,1], title="Results Unfold")
 	ax2 = Axis(f[2,1], title="Results Classic")
-	lines!(ax1, resultsUnfold[1].s_erp, label="S")
-	lines!(ax1, resultsUnfold[1].c_erp, label="C")
-	lines!(ax1, resultsUnfold[1].r_erp, label="R")
+	lines!(ax1, resultsUnfold[44].s_erp, label="S")
+	lines!(ax1, resultsUnfold[44].c_erp, label="C")
+	lines!(ax1, resultsUnfold[44].r_erp, label="R")
 	
-	lines!(ax2, resultsClassic[1].s_erp, label="S")
-	lines!(ax2, resultsClassic[1].c_erp, label="C")
-	lines!(ax2, resultsClassic[1].r_erp, label="R")
+	lines!(ax2, resultsClassic[44].s_erp, label="S")
+	lines!(ax2, resultsClassic[44].c_erp, label="C")
+	lines!(ax2, resultsClassic[44].r_erp, label="R")
 
 	linkaxes!(ax1, ax2)
 	axislegend(ax1)

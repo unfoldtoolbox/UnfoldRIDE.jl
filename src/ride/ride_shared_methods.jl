@@ -31,7 +31,7 @@ function findxcorrpeak(
 end
 
 """
-    findxcorrpeak(data::Array{Float64,3}, kernel::Matrix{Float64}; window = false, normalized = false, lags = nothing, curve_filter = identity)
+    findxcorrpeak(data::Array{Float64,3}, kernel::Matrix{Float64}; window = false, normalized = false, lags = nothing, curve_filter = identity, filter_lags = nothing)
 
 Multichannel version of `findxcorrpeak`: The cross correlation is calculated for every
 channel and epoch and then averaged over the channels, so that one latency per epoch is
@@ -50,6 +50,9 @@ found for all channels.
     All possible latencies if `nothing`.
 - `curve_filter = identity`: Function applied to the channel-averaged cross correlation curve of every epoch
     (e.g. a low-pass filter) before the latency range is selected.
+- `filter_lags = nothing`: Range of latencies of the cross correlation curve `curve_filter` is applied to (the part of the
+    curve that is filtered and then searched, e.g. the central part of the curve like the original RIDE does). The whole
+    curve if `nothing`. `lags` is limited to this range.
 
 # Returns
 - `xc::Vector{Vector{Float64}}` : Channel-averaged cross correlation result per epoch, only the part within `lags`.
@@ -63,6 +66,7 @@ function findxcorrpeak(
     normalized::Bool = false,
     lags::Union{Nothing,UnitRange{Int}} = nothing,
     curve_filter = identity,
+    filter_lags::Union{Nothing,UnitRange{Int}} = nothing,
 )
     n_channels, n_samples, n_epochs = size(data)
     @assert n_channels == size(kernel, 1) "data and kernel must have the same number of channels"
@@ -74,10 +78,13 @@ function findxcorrpeak(
     kernel_norms = vec(sqrt.(sum(abs2, weightedkernel, dims = 2)))
 
     # all possible latencies are -(kernel_length-1):(n_samples-1); xc index = latency + kernel_length
-    first_lag = isnothing(lags) ? -(kernel_length - 1) : max(first(lags), -(kernel_length - 1))
-    last_lag = isnothing(lags) ? n_samples - 1 : min(last(lags), n_samples - 1)
+    filter_first = isnothing(filter_lags) ? -(kernel_length - 1) : max(first(filter_lags), -(kernel_length - 1))
+    filter_last = isnothing(filter_lags) ? n_samples - 1 : min(last(filter_lags), n_samples - 1)
+    first_lag = isnothing(lags) ? filter_first : max(first(lags), filter_first)
+    last_lag = isnothing(lags) ? filter_last : min(last(lags), filter_last)
     @assert first_lag <= last_lag "The latency range does not overlap with the epoch"
-    selected = (first_lag+kernel_length):(last_lag+kernel_length)
+    filtered_part = (filter_first+kernel_length):(filter_last+kernel_length)
+    selected = (first_lag-filter_first+1):(last_lag-filter_first+1)
 
     xc = Vector{Vector{Float64}}(undef, n_epochs)
     for e = 1:n_epochs
@@ -93,7 +100,7 @@ function findxcorrpeak(
                 full .+= xcorr(x, weightedkernel[c, :]; padmode = :none)
             end
         end
-        xc[e] = curve_filter(full ./ n_channels)[selected]
+        xc[e] = curve_filter(full[filtered_part] ./ n_channels)[selected]
     end
     onset::Int = 1 - first_lag
     maxima::Vector{Int} = [findmax(x)[2] for x in xc] .- onset
@@ -174,15 +181,27 @@ function c_nominal_start(cfg::RideConfig)
 end
 
 """
-    lowpass_filter(x::AbstractVector{<:Real}, cutoff::Real, sfreq::Real; order::Int = 4)
+    lowpass_filter(x::AbstractVector{<:Real}, cutoff::Real, sfreq::Real; padding::Int = 10)
 
-Zero-phase low-pass filter: A Butterworth filter that is applied forwards and backwards (`DSP.filtfilt`).
-In contrast to the long FIR filter of [`dspfilter`](@ref) it is also suited for short signals like single epochs.
+Zero-phase low-pass filter in the frequency domain: The signal is zero padded to `padding` times its length (for a finer
+frequency resolution), all frequencies above `cutoff` (Hz) are removed and the original length is cut out again. The
+sharp cutoff keeps the peaks of the (4 Hz) low-passed epochs and cross-correlation curves at the positions the original
+RIDE finds them; in contrast to the long FIR filter of [`dspfilter`](@ref) it is suited for short signals like single epochs.
 """
-function lowpass_filter(x::AbstractVector{<:Real}, cutoff::Real, sfreq::Real; order::Int = 4)
+function lowpass_filter(
+    x::AbstractVector{<:Real},
+    cutoff::Real,
+    sfreq::Real;
+    padding::Int = 10,
+)
     @assert cutoff * 2 < sfreq "Filter frequency must be less than half the sampling rate"
-    f = digitalfilter(Lowpass(cutoff / (sfreq / 2)), Butterworth(order))
-    return filtfilt(f, x)
+    n = length(x)
+    n_fft = padding * n
+    offset = mean(x)
+    spectrum = rfft(vcat(x .- offset, zeros(n_fft - n)))
+    last_bin = floor(Int, cutoff * n_fft / sfreq) # bin k (0-based) is at k * sfreq / n_fft Hz
+    spectrum[(last_bin+2):end] .= 0
+    return irfft(spectrum, n_fft)[1:n] .+ offset
 end
 
 """
@@ -754,7 +773,7 @@ end
     stimulus_locked_component(data_length, evts_component, erp, range, evts_s, cfg::RideConfig)
 
 The stimulus-locked average of a component: The component `erp` is placed in an empty continuous signal at the events
-`evts_component` (at `range[1]` relative to every event, like [`subtract_to_data`](@ref) does), then the signal is epoched
+`evts_component` (at `range[1]` relative to every event, like `subtract_to_data` does), then the signal is epoched
 around the S events and averaged over the epochs.
 
 # Returns
@@ -1047,9 +1066,11 @@ Cross correlate the C component with the residue (the data minus the S and R com
 the pattern matching of the original RIDE.
 
 The residue is epoched (S events), and if `cfg.filtering[1]` is set, low-pass filtered (`cfg.xcorr_lowpass`),
-like the C component, which is used as template. Every epoch is linearly detrended over the window the
-C component is expected in (so that drifts do not influence the latency) and cross-correlated with the template
-(mean removed, normalised). The curves are averaged over channels, low-passed (`cfg.filtering[1]`) and detrended.
+like the template. Like in the original RIDE the template has the length of an epoch: the C component at its expected
+position ([`c_nominal_start`](@ref)) and zeros elsewhere ([`epoch_template`](@ref)); it is low-pass filtered as a
+whole epoch. Every epoch is linearly detrended over the window the C component is expected in (so that drifts do not
+influence the latency) and cross-correlated with the template (both mean removed over the whole epoch, normalised). The curves are averaged over channels and the central part of the curve (the latencies up to half an
+epoch length around the expected C latency, as in the original RIDE) is low-passed (`cfg.filtering[1]`) and detrended.
 Only latencies for which the C onset is within `cfg.tukey_window` are considered.
 
 # Arguments
@@ -1076,7 +1097,12 @@ function c_pattern_matching(
     _, epoched = Unfold.drop_missing_epochs(evts_s, epoched)
     n_channels, n_samples, n_epochs = size(epoched)
 
-    template = copy(c_erp)
+    # the template is an epoch with the C component at its expected position and zeros elsewhere
+    # (like the original RIDE): it is low-passed as a whole, so the filtered C may reach beyond its window, and its
+    # mean is removed over the whole epoch
+    expected_start = c_nominal_start(cfg)
+    window = max(1, expected_start + 1):min(n_samples, expected_start + size(c_erp, 2))
+    template = epoch_template(c_erp, expected_start, n_samples)
     if cfg.filtering[1]
         for c = 1:n_channels
             template[c, :] = lowpass_filter(template[c, :], cfg.xcorr_lowpass, cfg.sfreq)
@@ -1087,8 +1113,6 @@ function c_pattern_matching(
     end
 
     # detrend over the window the C component is expected in
-    expected_start = c_nominal_start(cfg)
-    window = max(1, expected_start + 1):min(n_samples, expected_start + size(template, 2))
     for c = 1:n_channels, e = 1:n_epochs
         epoched[c, :, e] = detrend_linear(epoched[c, :, e], cfg.taper_fraction; window)
     end
@@ -1099,13 +1123,34 @@ function c_pattern_matching(
         end
         return detrend_linear(x, cfg.taper_fraction)
     end
-    return findxcorrpeak(
+    # a shift of the template by `lag` samples corresponds to the C latency `expected_start + lag`
+    search_range = c_search_range(cfg)
+    xc, maxima, onset = findxcorrpeak(
         epoched,
         template;
         normalized = true,
-        lags = c_search_range(cfg),
+        lags = (first(search_range)-expected_start):(last(search_range)-expected_start),
         curve_filter = curve_filter,
+        filter_lags = -(n_samples ÷ 2):(n_samples ÷ 2),
     )
+    return xc, maxima .+ expected_start, onset - expected_start
+end
+
+"""
+    epoch_template(c_erp::Matrix{Float64}, start::Int, n_samples::Int)
+
+Place the C component (channels, samples) into an epoch of `n_samples` samples (zeros elsewhere), so that it starts
+after `start` samples (the C latency). Parts of the component outside the epoch are cut off.
+"""
+function epoch_template(c_erp::Matrix{Float64}, start::Int, n_samples::Int)
+    template = zeros(size(c_erp, 1), n_samples)
+    for i in axes(c_erp, 2)
+        j = start + i
+        if 1 <= j <= n_samples
+            template[:, j] = c_erp[:, i]
+        end
+    end
+    return template
 end
 
 """
@@ -1132,4 +1177,45 @@ function filter_before(data, cfg::RideConfig)
         filtered = deepcopy(data)
     end
     return filtered, data
+end
+
+"""
+    filter_epochs_before(filtered, raw_data, evts_s, cfg::RideConfig)
+
+Apply the 20 Hz low-pass filter of the decomposition to every epoch separately, like the original RIDE: every epoch
+(`cfg.epoch_range` around the S events) of the unfiltered data is filtered on its own ([`lowpass_filter`](@ref)) and its
+mean is removed. The filtered epochs are written into a copy of `filtered` (the continuous 20 Hz filtered data, see
+[`filter_before`](@ref)), so samples outside the epochs keep the continuous filter. Where epochs overlap, the later epoch
+is used. Does nothing if `cfg.filtering[2]` or `cfg.epochwise_prefilter` is false.
+
+# Arguments
+- `filtered::Matrix{Float64}`: Continuous filtered data of shape (channels, samples).
+- `raw_data::Matrix{Float64}`: Continuous unfiltered data of shape (channels, samples).
+- `evts_s::DataFrame`: S events of the (complete) epochs.
+- `cfg::RideConfig`: Configuration for the RIDE algorithm.
+
+# Returns
+- The data in which every epoch is filtered separately, shape (channels, samples).
+"""
+function filter_epochs_before(filtered, raw_data, evts_s, cfg::RideConfig)
+    if !(cfg.filtering[2] && cfg.epochwise_prefilter)
+        return filtered
+    end
+    result = copy(filtered)
+    first_offset = round(Int, cfg.epoch_range[1] * cfg.sfreq)
+    n = window_length(cfg.epoch_range, cfg.sfreq)
+    previous_end = typemin(Int)
+    for latency in sort(round.(Int, evts_s.latency))
+        epoch = (latency+first_offset):(latency+first_offset+n-1)
+        (first(epoch) < 1 || last(epoch) > size(raw_data, 2)) && continue
+        if first(epoch) <= previous_end
+            @debug "Epochs overlap at sample $(first(epoch)), the later epoch is used for the 20 Hz filtered data"
+        end
+        previous_end = last(epoch)
+        for c in axes(raw_data, 1)
+            x = raw_data[c, epoch]
+            result[c, epoch] = lowpass_filter(x, 20, cfg.sfreq) .- mean(x)
+        end
+    end
+    return result
 end

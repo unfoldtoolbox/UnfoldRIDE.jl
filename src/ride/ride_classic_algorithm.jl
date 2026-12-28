@@ -70,11 +70,14 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
         prepare_epoch_info(raw_data, evts, cfg)
     cfg = clip_r_range(cfg, evts_s, evts_r)
     raw_erp = mean(data_epoched, dims = 3)[:, :, 1]
+    # like the original RIDE every epoch is 20 Hz filtered separately and its mean is removed
+    data = filter_epochs_before(data, raw_data, evts_s, cfg)
     interim_results = [Vector{RideResults}() for _ = 1:n_channels]
     ##
 
     ## initial C latency estimation, shared by all channels
-    c_latencies_df = initial_peak_estimation(data, evts_s, cfg)
+    # (on the unfiltered data like the original RIDE, the estimation low-passes the data on its own)
+    c_latencies_df = initial_peak_estimation(raw_data, evts_s, cfg)
     evts_c = build_c_evts_table(c_latencies_df, evts_s, cfg)
     ##
 

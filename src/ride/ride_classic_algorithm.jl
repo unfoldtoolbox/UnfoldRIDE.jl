@@ -121,13 +121,8 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
 
         ## decompose data into S, R and C components using the current C latencies
         decomposed = [
-            classic_decomposition(
-                data[ch:ch, :],
-                evts_s,
-                evts_r,
-                evts_c,
-                cfg,
-            ) for ch = 1:n_channels
+            classic_decomposition(data[ch:ch, :], evts_s, evts_r, evts_c, cfg) for
+            ch = 1:n_channels
         ]
         s_erp, r_erp, c_erp = [reduce(vcat, getindex.(decomposed, k)) for k = 1:3]
         ##

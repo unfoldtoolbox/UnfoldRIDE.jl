@@ -11,7 +11,7 @@ through manual inspection of the data.
 through manual inspection of the data.
 - `c_range::Vector{Float64}`: The range of the C component. Usually determined
 through manual inspection of the data.
-- `c_estimation_range::Vector{Float64}`: The range used for the intial C 
+- `c_estimation_range::Vector{Float64}`: The range used for the intial C
 component latency estimation. The range is relative to the stimulus onset and cannot exceed `epoch_range`.
 With `initial_latency_method = :woody` it is the window that is cross-correlated and its centre is the
 onset of the C component for the median trial, i.e. the `c_range` is placed around the centre of this range.
@@ -21,12 +21,12 @@ window, i.e. relative to the stimulus onset) is within this range are considered
 - formulas = [@formula(0 ~ 1), @formula(0 ~ 1), @formula(0 ~ 1)]: Vector containing formulas for the S, R, and C component (in this order!!!).
 Only used during the UnfoldRIDE algorithm.
 - `epoch_range::Vector{Float64}`: The range of one epoch centered around the stimulus onset.
-- `iteration_limit::Int = 4`: The maximum number of iterations of the RIDE algorithm. This 
+- `iteration_limit::Int = 4`: The maximum number of iterations of the RIDE algorithm. This
 is for the outer decomposition-latency estimation loop. The last iteration is the final pass (mean of the original data in
 ClassicMode, final fit without robust solver in UnfoldMode), no latency update and decomposition follows it, so that
 `iteration_limit` decompositions are made in total (before: `iteration_limit` iterations plus an extra final pass). The
 algorithm ends earlier (with the final pass) if at least 99 % of the latencies are fixed.
-- `heuristic1::Bool = true`: A flag to enable/disable heuristic 1. This heursitic ensures a 
+- `heuristic1::Bool = true`: A flag to enable/disable heuristic 1. This heursitic ensures a
 monoton latency evolution.
 - `heuristic2::Bool = true`: A flag to enable/disable heuristic 2. This heuristic randomizes
 and fixes a latency on encountering a convex xcorrelation result.
@@ -38,7 +38,7 @@ below this threshold * the maximum peak, it is not considered a competing peak. 
 compete and the peak nearest to the previous latency is used, like in the original RIDE (before: 0.9).
 - `heuristic4::Bool = true`: A flag to enable/disable heuristic 4. This heuristic only accepts a new latency of a
 trial if its cross-correlation value is higher than in all earlier iterations (the latency stays unchanged otherwise).
-- `filtering::Tuple{Bool, Bool} = (true, true)`: A flag to enable/disable low-pass filtering of the data and of the C template (and of the cross-correlation curve) at `xcorr_lowpass` Hz (4 Hz by default) before/during the cross correlation (`filtering[1]`) and at 20Hz before decomposition iteration (`filtering[2]`). 
+- `filtering::Tuple{Bool, Bool} = (true, true)`: A flag to enable/disable low-pass filtering of the data and of the C template (and of the cross-correlation curve) at `xcorr_lowpass` Hz (4 Hz by default) before/during the cross correlation (`filtering[1]`) and at 20Hz before decomposition iteration (`filtering[2]`).
 Both are set to true by default, since these are the original RIDE defaults.
 - `epochwise_prefilter::Bool = true`: ClassicMode only. Like the original RIDE, the 20 Hz filter of `filtering[2]` is
 applied to every epoch (`epoch_range` around the S events) separately; samples outside the epochs keep the 20 Hz filtered
@@ -151,7 +151,7 @@ abstract type AbstractMode end
 """
     struct ClassicMode <: AbstractMode
 
-A struct representing the ClassicMode of RIDE. Pass it to the RIDE algorithm to 
+A struct representing the ClassicMode of RIDE. Pass it to the RIDE algorithm to
     run in Classic mode.
 """
 struct ClassicMode <: AbstractMode end
@@ -159,7 +159,7 @@ struct ClassicMode <: AbstractMode end
 """
     struct UnfoldMode <: AbstractMode
 
-A struct representing the UnfoldMode of RIDE. Pass it to the RIDE algorithm to 
+A struct representing the UnfoldMode of RIDE. Pass it to the RIDE algorithm to
     run in Unfold mode.
 """
 struct UnfoldMode <: AbstractMode end
@@ -170,8 +170,8 @@ struct UnfoldMode <: AbstractMode end
 A struct holding the results of a single run of the RIDE algorithm.
 
 # Fields
-- `interim_results::Vector{RideResults}`: A vector of `RideResults` structs that 
-hold the interim results of each iteration of the RIDE algorithm. This field is 
+- `interim_results::Vector{RideResults}`: A vector of `RideResults` structs that
+hold the interim results of each iteration of the RIDE algorithm. This field is
 only filled when the algorithm is run with the `save_interim_results` flag.
 - `raw_erp::Array{Float64}`: The raw ERP.
 - `s_erp::Array{Float64}`: The ERP of the S component.
@@ -180,7 +180,7 @@ only filled when the algorithm is run with the `save_interim_results` flag.
 - `s_erp_unpadded::Array{Float64}`: The ERP of the S component, unpadded.
 - `r_erp_unpadded::Array{Float64}`: The ERP of the R component, unpadded.
 - `c_erp_unpadded::Array{Float64}`: The ERP of the C component, unpadded.
-- `c_latencies::Array{Int64}`: The latencies of the C component 
+- `c_latencies::Array{Int64}`: The latencies of the C component
 onset.
 - `s_erp_sl::Array{Float64}`, `r_erp_sl::Array{Float64}`, `c_erp_sl::Array{Float64}`: The stimulus-locked averages of the
 S, R and C component, i.e. the components placed at their single-trial latencies and averaged over the epochs (the part of

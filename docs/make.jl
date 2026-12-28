@@ -18,7 +18,8 @@ makedocs(;
     pages = ["index.md"; numbered_pages],
 )
 
-deploydocs(; 
+deploydocs(;
     repo = "github.com/unfoldtoolbox/UnfoldRIDE.jl",
     push_preview = true,
-    devbranch = "main")
+    devbranch = "main",
+)

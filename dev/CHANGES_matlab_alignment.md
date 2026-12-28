@@ -19,7 +19,7 @@ Get ClassicMode to reproduce the latencies and components of the original MATLAB
 ## Results
 
 | Mode | Data | Latency r with MATLAB | Latencies within ±2 samples |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | ClassicMode | 65 channels | 0.99 | 83 % |
 | ClassicMode | channel 44 | 1.00 | 92 % |
 | UnfoldMode | 65 channels | 0.83 | 28 % |
@@ -64,7 +64,7 @@ Each change copies what MATLAB RIDE does. The first column gives the config fiel
 there is one.
 
 | Change | Config | Reason |
-|---|---|---|
+| --- | --- | --- |
 | One shared C latency table for all channels | – | MATLAB estimates one latency per trial across channels. |
 | Woody-style initial C latencies, estimated on unfiltered data | `initial_latency_method = :woody` | MATLAB starts with `woody.m`. Starting from the peak of each trial gave different fixed points. |
 | Residue for pattern matching taken from unfiltered data | `residue_to_c = true` | MATLAB matches against the raw residue. |

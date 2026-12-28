@@ -41,7 +41,7 @@ Read this first, then `dev/PLAN_align_with_matlab_RIDE.md` (the original plan, P
 ## Current numbers (`dev/compare_with_matlab.jl`, samp_face)
 
 | Mode | Latency r | ±2 samples | Notes |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Classic, 65 ch | 0.994 | 82.7 % | waveforms S/C/R r 0.997/0.992/0.995, min C channel 0.798 |
 | Classic, ch44 | 0.999 | 91.9 % | own seeded RNG per run (was 92.5 % with the shared RNG) |
 | Unfold, 65 ch | 0.832 | 27.7 % | deterministic across 5 seeds |
@@ -114,6 +114,7 @@ UnfoldMode's latencies diverge from MATLAB's. Findings (all scratch):
   any least-squares fit.
 
 The user was asked to choose between:
+
 1. **Document as intended**: add the explanation above to `docs/src/13-differences_to_original_ride.md`.
 2. **Prototype a hybrid mode**: estimate latencies the ClassicMode way, then fit Unfold once with those latencies
    (keeps covariates/formulas in the final components).

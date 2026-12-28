@@ -44,7 +44,8 @@ include("../src/ride/ride_unfold_methods.jl")
         # no change in the latency (or in the previous latency) counts as converged
         latencies_df = DataFrame(latency = [70, 20, 31], fixed = [false, false, false])
         latencies_df_old = DataFrame(latency = [70, 30, 30], fixed = [false, false, false])
-        latencies_df_old_old = DataFrame(latency = [60, 40, 30], fixed = [false, false, false])
+        latencies_df_old_old =
+            DataFrame(latency = [60, 40, 30], fixed = [false, false, false])
 
         heuristic1_monoton_latency_changes!(
             latencies_df,
@@ -317,10 +318,7 @@ end
     data = reshape(collect(1.0:1000.0), (1, :))
 
     # all epochs fully covered: nothing is dropped
-    evts = DataFrame(
-        event = ['S', 'R', 'S', 'R'],
-        latency = [100, 150, 400, 480],
-    )
+    evts = DataFrame(event = ['S', 'R', 'S', 'R'], latency = [100, 150, 400, 480])
     data_epoched, evts_s, evts_r, evts_trimmed, n = prepare_epoch_info(data, evts, cfg)
     @test n == 2
     @test size(data_epoched) == (1, 191, 2)
@@ -340,10 +338,7 @@ end
     @test evts_trimmed.latency == [100, 150, 400, 480]
 
     # also works if the incomplete epoch is not the last one
-    evts = DataFrame(
-        event = ['S', 'R', 'S', 'R'],
-        latency = [10, 60, 400, 480],
-    )
+    evts = DataFrame(event = ['S', 'R', 'S', 'R'], latency = [10, 60, 400, 480])
     _, evts_s, evts_r, evts_trimmed, n = prepare_epoch_info(data, evts, cfg)
     @test n == 1
     @test evts_s.latency == [400]
@@ -419,7 +414,8 @@ end
         @test abs(mean(result[c, inside]) - mean(result[c, beyond])) < 1
     end
     # the epochs are the same as cut by Unfold.epoch
-    epoched = Unfold.epoch(data = result, tbl = evts_s, τ = cfg.epoch_range, sfreq = cfg.sfreq)[1]
+    epoched =
+        Unfold.epoch(data = result, tbl = evts_s, τ = cfg.epoch_range, sfreq = cfg.sfreq)[1]
     @test epoched[1, :, 1] ≈ lowpass_filter(raw[1, 71:261], 20, cfg.sfreq)
 
     # overlapping epochs (71:261 and 171:361) are averaged where they overlap
@@ -438,13 +434,17 @@ end
     result_demean = filter_epochs_before(filtered, raw, evts_s, cfg_demean)
     for (c, s) in Iterators.product(1:2, evts_s.latency)
         epoch = (s-30):(s+160)
-        @test result_demean[c, epoch] ≈ lowpass_filter(raw[c, epoch], 20, cfg.sfreq) .- mean(raw[c, epoch])
+        @test result_demean[c, epoch] ≈
+              lowpass_filter(raw[c, epoch], 20, cfg.sfreq) .- mean(raw[c, epoch])
     end
     @test result_demean[:, outside] == filtered[:, outside]
     # overlapping mean-free epochs are averaged as well
     result_demean_overlap = filter_epochs_before(filtered, raw, evts_overlap, cfg_demean)
     @test result_demean_overlap[1, 171:261] ≈
-          ((first_epoch[101:191] .- mean(raw[1, 71:261])) .+ (second_epoch[1:91] .- mean(raw[1, 171:361]))) ./ 2
+          (
+        (first_epoch[101:191] .- mean(raw[1, 71:261])) .+
+        (second_epoch[1:91] .- mean(raw[1, 171:361]))
+    ) ./ 2
 
     # disabled
     cfg_off = reconstruct(cfg, epochwise_prefilter = false)
@@ -501,8 +501,8 @@ end
     data = zeros(2, 1500)
     evts = DataFrame(event = 'S', latency = [300, 800, 1200])
     for (i, peak) in enumerate([60, 90, 120])
-        data[1, evts.latency[i] - 30 + peak] = 1.0
-        data[2, evts.latency[i] - 30 + peak] = -2.0
+        data[1, evts.latency[i]-30+peak] = 1.0
+        data[2, evts.latency[i]-30+peak] = -2.0
     end
 
     df = initial_peak_estimation(data, evts, cfg)
@@ -606,8 +606,10 @@ end
         epoch_start = gap + (t - 1) * (epoch_length + gap) + 1
         # epoch sample 86 is 0.55 s after the stimulus
         bump = [exp(-((i - (86 + shifts[t])) / 8)^2) for i = 1:epoch_length]
-        data[1, epoch_start:(epoch_start+epoch_length-1)] = bump .+ 0.05 .* randn(rng, epoch_length)
-        data[2, epoch_start:(epoch_start+epoch_length-1)] = -0.5 .* bump .+ 0.05 .* randn(rng, epoch_length)
+        data[1, epoch_start:(epoch_start+epoch_length-1)] =
+            bump .+ 0.05 .* randn(rng, epoch_length)
+        data[2, epoch_start:(epoch_start+epoch_length-1)] =
+            -0.5 .* bump .+ 0.05 .* randn(rng, epoch_length)
         push!(evts, (event = 'S', latency = epoch_start + 30))
     end
 
@@ -733,7 +735,8 @@ end
         filtering = (false, false),
     )
     xc, m, onset = c_pattern_matching(data, template, evts, cfg_nf)
-    epoched, _ = Unfold.epoch(data = data, tbl = evts, τ = cfg_nf.epoch_range, sfreq = cfg_nf.sfreq)
+    epoched, _ =
+        Unfold.epoch(data = data, tbl = evts, τ = cfg_nf.epoch_range, sfreq = cfg_nf.sfreq)
     epoched = Float64.(epoched)
     start = c_nominal_start(cfg_nf)
     for e in axes(epoched, 3)
@@ -750,7 +753,7 @@ end
         normalized = true,
         lags = (first(c_search_range(cfg_nf))-start):(last(c_search_range(cfg_nf))-start),
         curve_filter = x -> detrend_linear(x, cfg_nf.taper_fraction),
-        filter_lags = -(size(epoched, 2) ÷ 2):(size(epoched, 2) ÷ 2),
+        filter_lags = (-(size(epoched, 2)÷2)):(size(epoched, 2)÷2),
     )
     @test xc ≈ xc_ref
     @test m == m_ref .+ start
@@ -795,7 +798,8 @@ end
     @test clipped.sfreq == cfg.sfreq && clipped.epoch_range == cfg.epoch_range
 
     # disabled
-    @test clip_r_range(cfg_with(r_min_onset = nothing), evts_s, evts_r).r_range == [-0.3, 0.3]
+    @test clip_r_range(cfg_with(r_min_onset = nothing), evts_s, evts_r).r_range ==
+          [-0.3, 0.3]
 
     # the end of the window is limited to the epoch end (1.6 s) in any case
     cfg_long = cfg_with(r_range = [-0.3, 2.0], r_min_onset = nothing)
@@ -825,7 +829,14 @@ end
     evts_s = DataFrame(event = 'S', latency = [300, 600])
     # the component is placed 30 and 50 samples after the stimuli
     evts_component = DataFrame(event = 'C', latency = [330, 650])
-    sl = stimulus_locked_component(1000, evts_component, [1.0, 2.0, 3.0], [0.0, 0.02], evts_s, cfg)
+    sl = stimulus_locked_component(
+        1000,
+        evts_component,
+        [1.0, 2.0, 3.0],
+        [0.0, 0.02],
+        evts_s,
+        cfg,
+    )
     @test length(sl) == 191
     # epoch sample 31 is the stimulus onset
     @test sl[61:63] ≈ [0.5, 1.0, 1.5]
@@ -869,13 +880,31 @@ end
     @test std((out.s_sl .+ out.r_sl .+ out.c_sl) .- raw) < 1e-10
 
     # the residue is only returned
-    out2 = postprocess_components(raw, s, r, c, s_sl, r_sl, c_sl, cfg_with(residue_to_c = false))
+    out2 = postprocess_components(
+        raw,
+        s,
+        r,
+        c,
+        s_sl,
+        r_sl,
+        c_sl,
+        cfg_with(residue_to_c = false),
+    )
     @test out2.c ≈ base(c)
     @test out2.c_sl ≈ base(c_sl)
     @test out2.residue ≈ residue
 
     # no baseline correction
-    out3 = postprocess_components(raw, s, r, c, s_sl, r_sl, c_sl, cfg_with(baseline_range = nothing))
+    out3 = postprocess_components(
+        raw,
+        s,
+        r,
+        c,
+        s_sl,
+        r_sl,
+        c_sl,
+        cfg_with(baseline_range = nothing),
+    )
     @test out3.s == s
     @test out3.r == r
     @test out3.residue ≈ raw .- (s_sl .+ r_sl .+ c_sl)
@@ -905,7 +934,8 @@ end
     for t = 1:n_trials
         epoch_start = gap + (t - 1) * (epoch_length + gap) + 1
         bump = [exp(-((i - (86 + shifts[t])) / 8)^2) for i = 1:epoch_length]
-        residue[1, epoch_start:(epoch_start+epoch_length-1)] = bump .+ 0.02 .* randn(rng, epoch_length)
+        residue[1, epoch_start:(epoch_start+epoch_length-1)] =
+            bump .+ 0.02 .* randn(rng, epoch_length)
         push!(evts, (event = 'S', latency = epoch_start + 30))
     end
     c_erp = reshape([exp(-((i - 21) / 8)^2) for i = 1:41], 1, :)
@@ -918,9 +948,15 @@ end
     initial = deepcopy(latencies_df)
     history = (prev = deepcopy(latencies_df), prev_prev = nothing)
 
-    history = update_latencies_from_residue!(latencies_df, history, residue, c_erp, evts, cfg)
+    history =
+        update_latencies_from_residue!(latencies_df, history, residue, c_erp, evts, cfg)
     # the latencies follow the shifts (relative to their median)
-    @test mean(abs.((latencies_df.latency .- median(latencies_df.latency)) .- (shifts .- median(shifts)))) < 3
+    @test mean(
+        abs.(
+            (latencies_df.latency .- median(latencies_df.latency)) .-
+            (shifts .- median(shifts)),
+        ),
+    ) < 3
     # the history contains the updated latencies and the initial estimate
     @test history.prev == latencies_df
     @test history.prev !== latencies_df
@@ -930,7 +966,8 @@ end
     @test all(latencies_df.correlation .> 0)
     first_update = deepcopy(latencies_df)
 
-    history = update_latencies_from_residue!(latencies_df, history, residue, c_erp, evts, cfg)
+    history =
+        update_latencies_from_residue!(latencies_df, history, residue, c_erp, evts, cfg)
     @test history.prev_prev == first_update
     @test history.prev == latencies_df
     # the same data and template do not change the latencies anymore, so heuristic 1 fixes them
@@ -970,7 +1007,8 @@ end
     @test xc_part[1] ≈ part .- mean(part)
 
     # lags and filter_lags are combined: the peak search is limited to both
-    xc_both, m_both, onset_both = findxcorrpeak(data, kernel; filter_lags = 20:60, lags = 30:50)
+    xc_both, m_both, onset_both =
+        findxcorrpeak(data, kernel; filter_lags = 20:60, lags = 30:50)
     @test length(xc_both[1]) == 21
     @test onset_both == 1 - 30
     @test m_both == [40]

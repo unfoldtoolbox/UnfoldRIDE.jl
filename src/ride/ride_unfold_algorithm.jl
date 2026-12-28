@@ -1,5 +1,10 @@
-ride_algorithm(Modus::Type{UnfoldMode}, data::Array{Float64}, evts, cfg::RideConfig; kwargs...) =
-    ride_algorithm(Modus, reshape(data, (1, :)), evts, cfg; kwargs...)
+ride_algorithm(
+    Modus::Type{UnfoldMode},
+    data::Array{Float64},
+    evts,
+    cfg::RideConfig;
+    kwargs...,
+) = ride_algorithm(Modus, reshape(data, (1, :)), evts, cfg; kwargs...)
 
 function ride_algorithm(
     Modus::Type{UnfoldMode},
@@ -37,7 +42,8 @@ function ride_algorithm(
     data, raw_data = filter_before(data, cfg)
 
     # the ERP and the components are post-processed relative to the unfiltered data
-    data_epoched, evts_s, evts_r, evts, number_epochs = prepare_epoch_info(raw_data, evts, cfg)
+    data_epoched, evts_s, evts_r, evts, number_epochs =
+        prepare_epoch_info(raw_data, evts, cfg)
     cfg = clip_r_range(cfg, evts_s, evts_r)
     raw_erp = mean(data_epoched, dims = 3)[:, :, 1]
     ##
@@ -67,16 +73,27 @@ function ride_algorithm(
                 :eventfields,
                 :show_warnings,
             )
-            final_fit_kwargs = (; (k => v for (k, v) in pairs(kwargs) if k ∈ final_fit_keys)...)
+            final_fit_kwargs =
+                (; (k => v for (k, v) in pairs(kwargs) if k ∈ final_fit_keys)...)
             @debug "Running final model fit with final C latencies"
             @debug final_fit_kwargs
-            s_erp, r_erp, c_erp, _, model =
-                unfold_decomposition(raw_data, evts_with_c, cfg; fit_kwargs = final_fit_kwargs)
+            s_erp, r_erp, c_erp, _, model = unfold_decomposition(
+                raw_data,
+                evts_with_c,
+                cfg;
+                fit_kwargs = final_fit_kwargs,
+            )
             break
         end
 
         ## decompose data into S, R and C components using the current C latencies
-        s_erp, r_erp, c_erp, residue, model = unfold_decomposition(data, evts_with_c, cfg; fit_kwargs = fit_kwargs, residue_data = raw_data)
+        s_erp, r_erp, c_erp, residue, model = unfold_decomposition(
+            data,
+            evts_with_c,
+            cfg;
+            fit_kwargs = fit_kwargs,
+            residue_data = raw_data,
+        )
         ##
 
         ## update C latencies via pattern matching and apply heuristics (the same as in ClassicMode)

@@ -7,7 +7,7 @@
 ## Overview
 
 | Feature | Original RIDE | `ClassicMode` | `UnfoldMode` |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Data | epoched (samples x channels x trials) | continuous (channels x samples) + event table | same as `ClassicMode` |
 | Initial C latency | Woody's method (4 Hz low-pass, detrend, taper, leave-one-out template, curves averaged over channels, peak nearest to zero lag, random latency without peak) | the same (`initial_latency_method = :woody`) | the same |
 | One latency per trial for all channels | yes | yes | yes |
@@ -25,6 +25,7 @@
 | Output | baseline over 200 ms, residue added to C, S gets the ERP baseline level, reconstructed ERP, stimulus-locked components | the same (`baseline_range`, `residue_to_c`; `erp_new`, `residue`, `s_erp_sl`, ...) | the same |
 
 ## Choices of UnfoldRIDE
+
 - **Continuous data.** The data is epoched on the fly. Components are placed into the continuous data at the latency of the trial, so overlapping trials are handled like in the data itself. The windows of the components may reach beyond an epoch (e.g. a C window that is shifted late); the original RIDE zero-pads there.
 - **Epoch mean.** The original RIDE removes the mean of every 20 Hz filtered trial. On continuous data this would create steps where a component window reaches beyond its epoch and where epochs overlap, so `ClassicMode` keeps the mean by default (overlapping filtered epochs are averaged). For epoched data joined with zero gaps, like the sample data below, `epoch_mean_removal = true` reproduces the original: the mean-free epochs match the zero gaps like its zero padding.
 - **Component windows.** The windows are given relative to the S/R/C events (`s_range`, `r_range`, `c_range`). The C window is positioned relative to the centre of `c_estimation_range` (see [The Config Struct](12-the_config_struct.md)). For the sample data of the original RIDE (`s [0 500]`, `c [100 900]`, `r [-300 300]` ms) use `s_range = [0, 0.5]`, `c_range = [-0.4, 0.4]`, `c_estimation_range = [0.1, 0.9]`, `r_range = [-0.3, 0.3]`.
@@ -32,14 +33,17 @@
 - **Reported latencies.** The original RIDE updates the latencies once more after the final decomposition and reports these updated latencies. UnfoldRIDE reports the latencies the final components were estimated with.
 
 ## Not supported
+
 The `re_samp` down-sampling, the template options and the microsaccade options of the original RIDE.
 
 ## Remaining differences
+
 - Trials without a cross-correlation peak get random latencies. The random numbers of Julia and MATLAB differ, so these trials cannot agree.
 - The cross-correlation curves are broad, so small differences can move a peak by a few samples. The remaining ones are mostly one-sample details: window edges (the original RIDE cuts one sample at each edge of a window), the original RIDE searching the peak nearest to the current latency minus one sample, and samples outside an epoch, which the original leaves out of the median while UnfoldRIDE uses the neighbouring continuous data. Because a trial is frozen as soon as its latency stops changing, such one-sample differences also change which trials are frozen.
 - After the final decomposition the original RIDE removes the window of C a second time and re-estimates C on the whole epoch; `ClassicMode` estimates C a second time in the left-tapered open window.
 
 ## Changed defaults compared to earlier versions of UnfoldRIDE
+
 The behaviour changed with the alignment to the original RIDE. To get (approximately) the earlier behaviour use `initial_latency_method = :peak`, `heuristic3_threshhold = 0.9`, `heuristic4 = false`, `taper_fraction = 0`, `inner_iteration_limit = 25`, `release_windows_in_final = false`, `r_min_onset = nothing`, `baseline_range = nothing`, `residue_to_c = false`, `epochwise_prefilter = false` (and `xcorr_lowpass = 5`).
 
 - `initial_latency_method = :woody` (was peak picking)
@@ -51,12 +55,13 @@ The behaviour changed with the alignment to the original RIDE. To get (approxima
 - all channels share one latency table (before `ClassicMode` estimated the latencies of every channel on its own and `UnfoldMode` merged the channels of the data into one channel)
 
 ## Validation on the sample data
+
 `dev/MATLAB_RIDE_export.m` runs the original RIDE on the sample data of the original RIDE (`samp_face.mat`, 65 channels, 173 trials) and `dev/compare_with_matlab.jl` runs `ClassicMode` and `UnfoldMode` on the same data with an equivalent configuration.
 
 Run `dev/MATLAB_RIDE_export.m` once (needs MATLAB) and then `julia dev/compare_with_matlab.jl`. Results of the last run (configuration: `s_range = [0, 0.5]`, `r_range = [-0.3, 0.3]`, `c_range = [-0.4, 0.4]`, `c_estimation_range = tukey_window = [0.1, 0.9]`, `epoch_range = [-0.1, 0.998]`, `epoch_mean_removal = true` (the epochs are joined with zero gaps), defaults otherwise; the MATLAB random number generator was seeded, but random latencies cannot be reproduced across languages):
 
 | | C latency: correlation with MATLAB | C latency: trials within ±2 samples | S waveform (mean r over channels) | C waveform | R waveform |
-|---|---|---|---|---|---|
+| --- | --- | --- | --- | --- | --- |
 | `ClassicMode`, 65 channels | 0.99 | 83 % | 1.00 | 0.99 | 1.00 |
 | `ClassicMode`, channel 44 only | 1.00 | 92 % | 0.99 | 1.00 | 1.00 |
 | `UnfoldMode`, 65 channels | 0.83 | 28 % | 0.87 | 0.89 | 0.79 |

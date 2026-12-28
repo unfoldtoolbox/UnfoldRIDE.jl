@@ -8,7 +8,7 @@ Calculate the cross correlation between the data and the kernel for each epoch a
 - `kernel::Vector{Float64}`: Kernel to cross correlate with the data.
 
 # Keyword arguments
-- `window::Bool = false`: Apply a Hanning window to the kernel before cross-correlation, 
+- `window::Bool = false`: Apply a Hanning window to the kernel before cross-correlation,
     favoring central values of the kernel.
 
 # Returns
@@ -78,8 +78,11 @@ function findxcorrpeak(
     kernel_norms = vec(sqrt.(sum(abs2, weightedkernel, dims = 2)))
 
     # all possible latencies are -(kernel_length-1):(n_samples-1); xc index = latency + kernel_length
-    filter_first = isnothing(filter_lags) ? -(kernel_length - 1) : max(first(filter_lags), -(kernel_length - 1))
-    filter_last = isnothing(filter_lags) ? n_samples - 1 : min(last(filter_lags), n_samples - 1)
+    filter_first =
+        isnothing(filter_lags) ? -(kernel_length - 1) :
+        max(first(filter_lags), -(kernel_length - 1))
+    filter_last =
+        isnothing(filter_lags) ? n_samples - 1 : min(last(filter_lags), n_samples - 1)
     first_lag = isnothing(lags) ? filter_first : max(first(lags), filter_first)
     last_lag = isnothing(lags) ? filter_last : min(last(lags), filter_last)
     @assert first_lag <= last_lag "The latency range does not overlap with the epoch"
@@ -143,7 +146,8 @@ function initial_peak_estimation(
     n, data_epoched = Unfold.drop_missing_epochs(evts_s, data_epoched)
 
     # index (1-based) of the first and last sample of the estimation range in the epoch
-    range_start = round(Int, (cfg.c_estimation_range[1] - cfg.epoch_range[1]) * cfg.sfreq) + 1
+    range_start =
+        round(Int, (cfg.c_estimation_range[1] - cfg.epoch_range[1]) * cfg.sfreq) + 1
     range_end = round(Int, (cfg.c_estimation_range[2] - cfg.epoch_range[1]) * cfg.sfreq) + 1
     range = range_start:range_end
 
@@ -162,7 +166,8 @@ function initial_peak_estimation(
         # Find maximum absolute value (averaged over channels) in the given c_estimation range
         maximum = findmax(vec(mean(abs.(data_epoched[:, range, a]), dims = 1)))[2]
         # Format latency to be from epoch start to the start of the c_range window
-        c_latencies[a] = range_start - 1 + maximum - 1 + round(Int, cfg.c_range[1] * cfg.sfreq)
+        c_latencies[a] =
+            range_start - 1 + maximum - 1 + round(Int, cfg.c_range[1] * cfg.sfreq)
     end
     latencies_df = DataFrame(latency = c_latencies, fixed = false, correlation = -Inf)
     return latencies_df
@@ -487,7 +492,7 @@ Latencies marked as fixed are skipped.
 
 # Arguments
 - `latencies_df::DataFrame`: The current latencies DataFrame.
-- `latencies_df_old::DataFrame`: The previous latencies DataFrame. 
+- `latencies_df_old::DataFrame`: The previous latencies DataFrame.
     Necessary to calculate the closest peak to the previous latency.
 - `xcorr::Vector{Vector{Float64}}`: Cross correlation results for every epoch.
 
@@ -519,7 +524,8 @@ function heuristic3_pick_closest_xcorr_peak!(
         maximum_value = findmax(maxima.heights)[1]
         competing_peaks = []
         for (j, peak) in enumerate(maxima.indices)
-            if equality_threshold == 0 || xcorr[i][peak] > maximum_value * equality_threshold
+            if equality_threshold == 0 ||
+               xcorr[i][peak] > maximum_value * equality_threshold
                 push!(competing_peaks, peak - onset)
             end
         end
@@ -632,8 +638,13 @@ function update_c_latencies!(
 
     if cfg.heuristic4 && hasproperty(latencies_df, :correlation)
         # without a previous table all latencies are accepted (no correlation was recorded yet)
-        latencies_df_old = isnothing(latencies_df_prev) ? deepcopy(latencies_df) : latencies_df_prev
-        heuristic4_require_improved_correlation!(latencies_df, latencies_df_old, correlations)
+        latencies_df_old =
+            isnothing(latencies_df_prev) ? deepcopy(latencies_df) : latencies_df_prev
+        heuristic4_require_improved_correlation!(
+            latencies_df,
+            latencies_df_old,
+            correlations,
+        )
     end
 
     center_latencies!(latencies_df, cfg)
@@ -789,11 +800,12 @@ function stimulus_locked_component(
     evts_s,
     cfg::RideConfig,
 )
-    placed = -subtract_to_data(
-        zeros(1, data_length),
-        [(evts_component, reshape(erp, 1, :, 1), range)],
-        cfg.sfreq,
-    )
+    placed =
+        -subtract_to_data(
+            zeros(1, data_length),
+            [(evts_component, reshape(erp, 1, :, 1), range)],
+            cfg.sfreq,
+        )
     epoched, _ =
         Unfold.epoch(data = placed, tbl = evts_s, τ = cfg.epoch_range, sfreq = cfg.sfreq)
     _, epoched = Unfold.drop_missing_epochs(evts_s, epoched)
@@ -827,10 +839,16 @@ function postprocess_components(
     n = length(raw_erp)
     baseline_samples = nothing
     if !isnothing(cfg.baseline_range)
-        first_sample =
-            clamp(round(Int, (cfg.baseline_range[1] - cfg.epoch_range[1]) * cfg.sfreq) + 1, 1, n)
-        last_sample =
-            clamp(round(Int, (cfg.baseline_range[2] - cfg.epoch_range[1]) * cfg.sfreq), 1, n)
+        first_sample = clamp(
+            round(Int, (cfg.baseline_range[1] - cfg.epoch_range[1]) * cfg.sfreq) + 1,
+            1,
+            n,
+        )
+        last_sample = clamp(
+            round(Int, (cfg.baseline_range[2] - cfg.epoch_range[1]) * cfg.sfreq),
+            1,
+            n,
+        )
         baseline_samples = first_sample:max(first_sample, last_sample)
     end
     baseline(x) = isnothing(baseline_samples) ? x : x .- mean(x[baseline_samples])
@@ -894,7 +912,7 @@ function create_results(
     r_erp_padded = pad_erp_to_epoch_size(r_erp, median_r_latency, cfg)
     c_erp_padded = pad_erp_to_epoch_size(c_erp, median_c_latency, cfg)
 
-    #add the epoch range to the c_latencies as the output should be latency 
+    #add the epoch range to the c_latencies as the output should be latency
     #from stimulus onset, not from epoch onset
     c_latencies_from_stimulus_onset =
         round.(c_latencies_df.latency .+ (cfg.epoch_range[1] * cfg.sfreq)) # Rounding cause latency has to be in samples
@@ -913,7 +931,14 @@ function create_results(
     if !isnothing(evts_c) && !isnothing(data_length)
         evts_r_epochs = evts_r
         s_sl = stimulus_locked_component(data_length, evts_s, s_erp, s_range, evts_s, cfg)
-        r_sl = stimulus_locked_component(data_length, evts_r_epochs, r_erp, r_range, evts_s, cfg)
+        r_sl = stimulus_locked_component(
+            data_length,
+            evts_r_epochs,
+            r_erp,
+            r_range,
+            evts_s,
+            cfg,
+        )
         c_sl = stimulus_locked_component(data_length, evts_c, c_erp, c_range, evts_s, cfg)
         processed = postprocess_components(
             raw_erp,
@@ -1090,12 +1115,8 @@ function c_pattern_matching(
     evts_s,
     cfg::RideConfig,
 )
-    epoched, _ = Unfold.epoch(
-        data = residue,
-        tbl = evts_s,
-        τ = cfg.epoch_range,
-        sfreq = cfg.sfreq,
-    )
+    epoched, _ =
+        Unfold.epoch(data = residue, tbl = evts_s, τ = cfg.epoch_range, sfreq = cfg.sfreq)
     _, epoched = Unfold.drop_missing_epochs(evts_s, epoched)
     n_channels, n_samples, n_epochs = size(epoched)
 
@@ -1103,13 +1124,14 @@ function c_pattern_matching(
     # (like the original RIDE): it is low-passed as a whole, so the filtered C may reach beyond its window, and its
     # mean is removed over the whole epoch
     expected_start = c_nominal_start(cfg)
-    window = max(1, expected_start + 1):min(n_samples, expected_start + size(c_erp, 2))
+    window = max(1, expected_start+1):min(n_samples, expected_start+size(c_erp, 2))
     template = epoch_template(c_erp, expected_start, n_samples)
     if cfg.filtering[1]
         for c = 1:n_channels
             template[c, :] = lowpass_filter(template[c, :], cfg.xcorr_lowpass, cfg.sfreq)
             for e = 1:n_epochs
-                epoched[c, :, e] = lowpass_filter(epoched[c, :, e], cfg.xcorr_lowpass, cfg.sfreq)
+                epoched[c, :, e] =
+                    lowpass_filter(epoched[c, :, e], cfg.xcorr_lowpass, cfg.sfreq)
             end
         end
     end
@@ -1133,7 +1155,7 @@ function c_pattern_matching(
         normalized = true,
         lags = (first(search_range)-expected_start):(last(search_range)-expected_start),
         curve_filter = curve_filter,
-        filter_lags = -(n_samples ÷ 2):(n_samples ÷ 2),
+        filter_lags = (-(n_samples÷2)):(n_samples÷2),
     )
     return xc, maxima .+ expected_start, onset - expected_start
 end
@@ -1170,11 +1192,7 @@ Every channel (row of a matrix) is filtered separately.
 """
 function filter_before(data, cfg::RideConfig)
     if cfg.filtering[2]
-        filtered = mapslices(
-            x -> dspfilter(x, 20, cfg.sfreq),
-            data;
-            dims = ndims(data),
-        )
+        filtered = mapslices(x -> dspfilter(x, 20, cfg.sfreq), data; dims = ndims(data))
     else
         filtered = deepcopy(data)
     end
@@ -1221,7 +1239,8 @@ function filter_epochs_before(filtered, raw_data, evts_s, cfg::RideConfig)
         end
         counts[epoch] .+= 1
     end
-    any(>(1), counts) && @debug "Epochs overlap, the 20 Hz filtered epochs are averaged where they overlap"
+    any(>(1), counts) &&
+        @debug "Epochs overlap, the 20 Hz filtered epochs are averaged where they overlap"
     result = copy(filtered)
     covered = counts .> 0
     result[:, covered] = summed[:, covered] ./ counts[covered]'

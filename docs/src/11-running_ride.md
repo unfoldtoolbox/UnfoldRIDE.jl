@@ -7,7 +7,7 @@ If you want to use Classic/UnfoldRIDE we assume that your data has already been 
 > [!WARNING]
 > Your data must absolutely be preprocessed before using UnfoldRIDE; noisy data can have a drastic influence on variable component estimation.
 
-Additionaly, as opposed to the original [Matlab implementation of RIDE](https://github.com/guangouyang/RIDE), UnfoldRIDE works on continuous data (instead of epoched data). Thus your input data should typically be of `size() = channel x timepoints`. 
+Additionaly, as opposed to the original [Matlab implementation of RIDE](https://github.com/guangouyang/RIDE), UnfoldRIDE works on continuous data (instead of epoched data). Thus your input data should typically be of `size() = channel x timepoints`.
 
 ## Running Classic/ UnfoldRIDE
 
@@ -21,7 +21,7 @@ cfg = RideConfig(
     r_range = [0, 0.4],
     c_range = [-0.4, 0.4],
     tukey_window = [0.3, 0.8],
-	c_estimation_range = [0.25, 0.55],
+ c_estimation_range = [0.25, 0.55],
     epoch_range = [-0.1, 1]
 )
 
@@ -38,6 +38,7 @@ And that's it. The most important things to know about what happens:
 - The final components are baseline corrected, S gets the baseline level of the ERP and the C component absorbs the residue, see [The Config Struct](12-the_config_struct.md).
 
 ### Multichannel data
+
 Pass a matrix of size `channels x timepoints` to estimate the C latencies from all channels: The cross-correlations are averaged over the channels, so all channels share one latency per trial (like in the original RIDE), the components are estimated per channel. `ClassicMode` returns one `RideResults` per channel; `UnfoldMode` returns `results, events, model`, where `results` has one entry per channel.
 
 ```julia
@@ -46,6 +47,7 @@ resultsUnfold, evts_with_c, model = ride_algorithm(UnfoldMode, data, evts_withou
 ```
 
 ### Comparing with the original RIDE
+
 The folder `dev` of the repository contains a script that runs the original MATLAB RIDE (`MATLAB_RIDE_export.m`) and one (`compare_with_matlab.jl`) that compares the latencies and components of both implementations on the sample data of the original RIDE.
 
 Now, we can plot the results of both algorithm modes.
@@ -65,7 +67,7 @@ begin
     s = lines!(resultsClassic.s_erp; color = "blue", label="S")
     c = lines!(resultsClassic.c_erp; color = "red", label="C")
     r = lines!(resultsClassic.r_erp; color = "green", label="R")
-    
+
     #plot unfold results
     ax = Axis(f[1, 2], yticks = -100:100, title="Unfold RIDE")
     raw = lines!(resultsUnfold.raw_erp; color = "black", linewidth = 3, label="ERP")
@@ -77,4 +79,5 @@ begin
     display(f)
 end
 ```
+
 </details>

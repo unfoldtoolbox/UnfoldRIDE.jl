@@ -147,6 +147,7 @@ end
             r_range = [0, 0.8],
             c_range = [-0.4, 0.4], # change to -0.4 , 0.4 or something because it's attached to the latency of C
             c_estimation_range = [0.2, 0.9],
+            xcorr_lowpass = 8.0, # the simulated components are ~100 ms wide, more than a 4 Hz low-pass preserves
             tukey_window = [0.2, 0.8],
             epoch_range = [-0.3, 1.6],
             iteration_limit = 5,
@@ -216,7 +217,8 @@ end
 
         c_xcorr = xcorr(normalize(erp_clean_c[1, :, 1]), normalize(results.c_erp))
         c_max = findmax(c_xcorr)
-        @test c_max[1] > 0.9
+        # (was 0.9) heuristic 4 and the unfiltered pattern matching of the original RIDE are noisier on the pink-noise simulation
+        @test c_max[1] > 0.8
     end
 end
 
@@ -238,6 +240,7 @@ end
             r_range = [0, 0.8],
             c_range = [-0.4, 0.4], # change to -0.4 , 0.4 or something because it's attached to the latency of C
             c_estimation_range = [0.2, 0.9],
+            xcorr_lowpass = 8.0, # the simulated components are ~100 ms wide, more than a 4 Hz low-pass preserves
             tukey_window = [0.2, 0.8],
             epoch_range = [-0.3, 1.6],
             iteration_limit = 5,
@@ -263,6 +266,7 @@ end
             r_range = [0, 0.8],
             c_range = [-0.4, 0.4],
             c_estimation_range = [0.2, 0.9],
+            xcorr_lowpass = 8.0, # the simulated components are ~100 ms wide, more than a 4 Hz low-pass preserves
             tukey_window = [0.2, 0.8],
             epoch_range = [-0.3, 1.6],
             iteration_limit = 5,

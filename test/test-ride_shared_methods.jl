@@ -38,6 +38,41 @@ include("../src/ride/ride_shared_methods.jl")
         @test latencies_df.fixed == [false, true]
     end
 
+    @testset "heuristic1 converged" begin
+        # no change in the latency (or in the previous latency) counts as converged
+        latencies_df = DataFrame(latency = [70, 20, 31], fixed = [false, false, false])
+        latencies_df_old = DataFrame(latency = [70, 30, 30], fixed = [false, false, false])
+        latencies_df_old_old = DataFrame(latency = [60, 40, 30], fixed = [false, false, false])
+
+        heuristic1_monoton_latency_changes!(
+            latencies_df,
+            latencies_df_old,
+            latencies_df_old_old,
+        )
+        # no new change / continued decrease / no previous change
+        @test latencies_df.latency == [70, 20, 30]
+        @test latencies_df.fixed == [true, false, true]
+
+        # fixed latencies are not touched
+        latencies_df = DataFrame(latency = [75], fixed = [true])
+        heuristic1_monoton_latency_changes!(
+            latencies_df,
+            DataFrame(latency = [70], fixed = [true]),
+            DataFrame(latency = [75], fixed = [true]),
+        )
+        @test latencies_df.latency == [75]
+    end
+
+    @testset "heuristic3 epochs without peaks" begin
+        # without any peak the latency stays untouched (heuristic 2 takes care of it)
+        xc = [hanning(100) .* -1, vcat(zeros(30), hanning(40), zeros(30))]
+        latencies_df = DataFrame(latency = [5, 7], fixed = [false, false])
+        old = DataFrame(latency = [5, 7], fixed = [false, false])
+        heuristic3_pick_closest_xcorr_peak!(latencies_df, old, xc)
+        @test latencies_df.latency[1] == 5
+        @test latencies_df.latency[2] in 50:51
+    end
+
     ## test heuristic2
     @testset "heuristic2" begin
         epoch1 = reshape(vcat(zeros(100), hanning(100) .* -1), (1, :, 1))
@@ -63,8 +98,44 @@ include("../src/ride/ride_shared_methods.jl")
 
         #check that latencies_df.latency was randomized during the heuristic
         @test latencies_df.latency != xc_values
-        #after randomization, the latency should be fixed
-        @test latencies_df.fixed == [true, false]
+        #the randomized latency is not fixed (it can change in the next iteration)
+        @test latencies_df.fixed == [false, false]
+        #the epoch with a peak keeps its latency
+        @test latencies_df.latency[2] == xc_values[2]
+    end
+
+    @testset "heuristic2 distribution" begin
+        # many epochs with a peak at a latency of ~50 and some without any peak
+        rng = MersenneTwister(1)
+        xc_peak = [vcat(zeros(30), hanning(40), zeros(30)) for _ = 1:50]
+        xc_convex = [hanning(100) .* -1 for _ = 1:20]
+        xc = vcat(xc_peak, xc_convex)
+        latencies = vcat(round.(Int, 50 .+ 5 .* randn(rng, 50)), zeros(Int, 20))
+        df = DataFrame(latency = copy(latencies), fixed = false)
+        df_old = DataFrame(latency = copy(latencies), fixed = false)
+        heuristic2_randomize_latency_on_convex_xcorr!(df, df_old, xc, MersenneTwister(2))
+        random = df.latency[51:70]
+        @test df.latency[1:50] == latencies[1:50]
+        @test all(.!df.fixed)
+        # drawn around the median of the epochs with a peak, with their standard deviation
+        @test abs(median(random) - median(latencies[1:50])) < 5
+        @test 0 < std(random) < 3 * std(latencies[1:50])
+
+        # the random latencies are kept in the range covered by the cross correlation
+        df = DataFrame(latency = copy(latencies), fixed = false)
+        heuristic2_randomize_latency_on_convex_xcorr!(
+            df,
+            df_old,
+            xc,
+            MersenneTwister(2);
+            onset = 100,
+        )
+        @test all(df.latency[51:70] .<= 0)
+
+        # already fixed latencies are not touched
+        df = DataFrame(latency = copy(latencies), fixed = vcat(falses(50), trues(20)))
+        heuristic2_randomize_latency_on_convex_xcorr!(df, df_old, xc, MersenneTwister(2))
+        @test df.latency == latencies
     end
 
     ## test heuristic3
@@ -105,6 +176,99 @@ include("../src/ride/ride_shared_methods.jl")
 
         @test latencies_df.latency == [300, 100]
         @test latencies_df.fixed == [false, false]
+    end
+
+    @testset "heuristic3 all peaks compete" begin
+        # a large peak at 100 and a small one at 300, the previous latency is closer to the small one
+        epoch = reshape(
+            vcat(zeros(100), hanning(100), zeros(100), hanning(100) .* 0.3, zeros(100)),
+            (1, :, 1),
+        )
+        data_epoched = cat(epoch, epoch, dims = 3)
+        xc, xc_values, onset = findxcorrpeak(data_epoched[1, :, :], hanning(100))
+        old = DataFrame(latency = [250, 250], fixed = [false, false])
+
+        # default: all peaks compete, the nearest one is chosen
+        latencies_df = DataFrame(latency = copy(xc_values), fixed = [false, false])
+        heuristic3_pick_closest_xcorr_peak!(latencies_df, old, xc; onset = onset)
+        @test latencies_df.latency == [300, 300]
+
+        # only the peaks above 0.5 * maximum compete
+        latencies_df = DataFrame(latency = copy(xc_values), fixed = [false, false])
+        heuristic3_pick_closest_xcorr_peak!(
+            latencies_df,
+            old,
+            xc;
+            equality_threshold = 0.5,
+            onset = onset,
+        )
+        @test latencies_df.latency == [100, 100]
+
+        # the default of the config is that all peaks compete
+        @test RideConfig(
+            sfreq = 100,
+            c_range = [-0.4, 0.4],
+            s_range = [0, 0],
+            r_range = [0, 0],
+            c_estimation_range = [0.2, 1.2],
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+        ).heuristic3_threshhold == 0.0
+    end
+
+
+    ## test heuristic4
+    @testset "heuristic4" begin
+        latencies_df = DataFrame(
+            latency = [20, 30, 40, 50],
+            fixed = [false, false, false, true],
+            correlation = [0.5, 0.5, -Inf, 0.9],
+        )
+        latencies_df_old = DataFrame(
+            latency = [10, 10, 10, 10],
+            fixed = [false, false, false, true],
+            correlation = [0.5, 0.5, -Inf, 0.9],
+        )
+        correlations = [0.6, 0.4, 0.1, 0.0]
+
+        heuristic4_require_improved_correlation!(
+            latencies_df,
+            latencies_df_old,
+            correlations,
+        )
+        # improved: accepted; not improved: previous latency; first value: always accepted; fixed: untouched
+        @test latencies_df.latency == [20, 10, 40, 50]
+        @test latencies_df.correlation == [0.6, 0.5, 0.1, 0.9]
+        @test latencies_df.fixed == [false, false, false, true]
+    end
+
+    @testset "update_c_latencies! with heuristic4" begin
+        cfg = RideConfig(
+            sfreq = 100,
+            s_range = [0, 0.4],
+            r_range = [0, 0.4],
+            c_range = [-0.2, 0.2],
+            c_estimation_range = [0.2, 0.9],
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+            heuristic1 = false,
+            heuristic2 = false,
+            heuristic3 = false,
+        )
+        # the cross correlation values of the first epoch get better, of the second one worse
+        xc_first = [vcat(zeros(24), 0.5, zeros(25)), vcat(zeros(24), 0.5, zeros(25))]
+        xc_second = [vcat(zeros(34), 0.8, zeros(15)), vcat(zeros(44), 0.3, zeros(5))]
+        latencies_df = DataFrame(latency = [10, 10], fixed = false, correlation = -Inf)
+
+        update_c_latencies!(latencies_df, nothing, nothing, xc_first, [25, 25], 0, cfg)
+        @test latencies_df.correlation == [0.5, 0.5]
+        @test diff(latencies_df.latency) == [0]
+        prev = deepcopy(latencies_df)
+
+        update_c_latencies!(latencies_df, prev, nothing, xc_second, [35, 45], 0, cfg)
+        @test latencies_df.correlation == [0.8, 0.5]
+        # the first latency moved (improved correlation), the second one was rejected and kept its latency
+        @test diff(latencies_df.latency) == [5]
     end
 
     #test dspfilter

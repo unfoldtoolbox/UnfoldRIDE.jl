@@ -6,25 +6,25 @@ using InteractiveUtils
 
 # ╔═╡ e0b8127c-c319-11f1-9ef8-d5957f31f505
 begin
-	import Pkg
+    import Pkg
     # activate a temporary environment
     Pkg.activate(mktempdir())
     Pkg.add([
-       # Pkg.PackageSpec(name="UnfoldSim"),
-        Pkg.PackageSpec(name="PlutoUI"),
-        Pkg.PackageSpec(name="Unfold"),
-        Pkg.PackageSpec(name="UnfoldMakie"),
-        Pkg.PackageSpec(name="UnfoldBIDS"),
-        Pkg.PackageSpec(name="DataFrames"),
-        Pkg.PackageSpec(name="DataFramesMeta"),
-        Pkg.PackageSpec(name="CSV"),
-        Pkg.PackageSpec(name="HDF5"),
-        Pkg.PackageSpec(name="Random"),
-        Pkg.PackageSpec(name="CairoMakie"),
-        Pkg.PackageSpec(name="Statistics"),
-        Pkg.PackageSpec(name="DSP"),
-        Pkg.PackageSpec(name="Colors"),
-        Pkg.PackageSpec(name="ColorSchemes"),
+        # Pkg.PackageSpec(name="UnfoldSim"),
+        Pkg.PackageSpec(name = "PlutoUI"),
+        Pkg.PackageSpec(name = "Unfold"),
+        Pkg.PackageSpec(name = "UnfoldMakie"),
+        Pkg.PackageSpec(name = "UnfoldBIDS"),
+        Pkg.PackageSpec(name = "DataFrames"),
+        Pkg.PackageSpec(name = "DataFramesMeta"),
+        Pkg.PackageSpec(name = "CSV"),
+        Pkg.PackageSpec(name = "HDF5"),
+        Pkg.PackageSpec(name = "Random"),
+        Pkg.PackageSpec(name = "CairoMakie"),
+        Pkg.PackageSpec(name = "Statistics"),
+        Pkg.PackageSpec(name = "DSP"),
+        Pkg.PackageSpec(name = "Colors"),
+        Pkg.PackageSpec(name = "ColorSchemes"),
     ])
 end
 
@@ -33,16 +33,16 @@ Pkg.develop(path = joinpath(@__DIR__, ".."))  # use the local checkout of Unfold
 
 # ╔═╡ 03e87633-ac93-47a2-aeaa-88f78076d8ac
 begin
-	using Unfold, UnfoldMakie
-	using UnfoldBIDS
-	using UnfoldRIDE
-	using DataFrames, DataFramesMeta, CSV
-	using Random
-	using CairoMakie # for plotting
-	using PlutoUI
-	using Statistics
-	using DSP
-	using HDF5
+    using Unfold, UnfoldMakie
+    using UnfoldBIDS
+    using UnfoldRIDE
+    using DataFrames, DataFramesMeta, CSV
+    using Random
+    using CairoMakie # for plotting
+    using PlutoUI
+    using Statistics
+    using DSP
+    using HDF5
 end
 
 # ╔═╡ d22da4b2-fc81-4c7f-9a09-e9e262220ecf
@@ -112,17 +112,18 @@ md"""
 # ╔═╡ 11c235fb-229a-493a-bc9e-b8ab53a82853
 #config for ride algorithm
 cfg = RideConfig(
-        sfreq = 500,
-        s_range = [0, 0.5],
-        r_range = [-0.3, 0.3], # as in the MATLAB example (MATLAB_RIDE_single_subject.m)
-        # C window [100, 900] ms of the MATLAB example: the centre of c_estimation_range is the C onset of the median trial
-        c_range = [-0.4, 0.4],
-        c_estimation_range = [0.1, 0.9],
-        tukey_window = [0.1, 0.9],
-        epoch_range = [-0.100, 0.998], # 550 samples like the epochs of the sample data
-        iteration_limit = 4,
-        save_interim_results = true,
-    )
+    sfreq = 500,
+    s_range = [0, 0.5],
+    r_range = [-0.3, 0.3], # as in the MATLAB example (MATLAB_RIDE_single_subject.m)
+    # C window [100, 900] ms of the MATLAB example: the centre of c_estimation_range is the C onset of the median trial
+    c_range = [-0.4, 0.4],
+    c_estimation_range = [0.1, 0.9],
+    tukey_window = [0.1, 0.9],
+    epoch_range = [-0.100, 0.998], # 550 samples like the epochs of the sample data
+    iteration_limit = 4,
+    epoch_mean_removal = true, # the sample epochs are joined with gaps between them, like the zero padding of MATLAB RIDE
+    save_interim_results = true,
+)
 
 # ╔═╡ 34f499b5-56d7-417d-a6d0-9b477d3f5023
 cfg.filtering
@@ -131,7 +132,7 @@ cfg.filtering
 begin
     # all 65 channels share one latency table, like in the MATLAB example (use data[44:44, :] for a single channel; UnfoldMode takes a few minutes)
     d = data
-    
+
     #run the ride algorithm
     resultsUnfold, UnfoldEvts, model = ride_algorithm(UnfoldMode, d, evts, cfg)
 
@@ -148,62 +149,99 @@ md"""
 
 # ╔═╡ 8a3c7d91-cee9-466e-9b7a-41dd4f790c60
 let
-	colors = Makie.wong_colors()
+    colors = Makie.wong_colors()
 
-	
-	f = Figure(;size = (600, 600))
-	ax1 = Axis(f[1, 1], ylabel = "S-comp",
-			   xticksvisible = false, 
-			   xticklabelsvisible = false, title = "Real example data (channel 44)")
-    ax2 = Axis(f[2, 1], ylabel = "Amplitude [μV]\nC-comp", 
-			   xticksvisible = false, 
-			   xticklabelsvisible = false)
-	ax3 = Axis(f[3, 1], ylabel = "R-comp", xlabel = "Time [sample point]")
 
-	all_ax = [ax1 ax2 ax3]
-	
+    f = Figure(; size = (600, 600))
+    ax1 = Axis(
+        f[1, 1],
+        ylabel = "S-comp",
+        xticksvisible = false,
+        xticklabelsvisible = false,
+        title = "Real example data (channel 44)",
+    )
+    ax2 = Axis(
+        f[2, 1],
+        ylabel = "Amplitude [μV]\nC-comp",
+        xticksvisible = false,
+        xticklabelsvisible = false,
+    )
+    ax3 = Axis(f[3, 1], ylabel = "R-comp", xlabel = "Time [sample point]")
 
-	for i in 1:3
+    all_ax = [ax1 ax2 ax3]
 
-		if i == 1
-			lines!(all_ax[i], resultsClassic[44].s_erp_unpadded, color = colors[1], label = "ClassicRIDE")
-			lines!(all_ax[i], resultsUnfold[44].s_erp_unpadded, color = colors[2], label = "UnfoldRIDE")
-		elseif i == 2
-			lines!(all_ax[i], resultsClassic[44].c_erp_unpadded, color = colors[1], label = "ClassicRIDE")
-			lines!(all_ax[i], resultsUnfold[44].c_erp_unpadded, color = colors[2], label = "UnfoldRIDE")
-		else
-			lines!(all_ax[i], resultsClassic[44].r_erp_unpadded, color = colors[1], label = "ClassicRIDE")
-			lines!(all_ax[i], resultsUnfold[44].r_erp_unpadded, color = colors[2], label = "UnfoldRIDE")
-		end
-	end
 
-	axislegend(all_ax[1]; position = :lt)
-	#linkyaxes!(all_ax...)
-	hidespines!.(all_ax, (:r, :t)...)
-	yspace = maximum(tight_yticklabel_spacing!, all_ax)
-	
-	all_ax[1].yticklabelspace = yspace
-	all_ax[2].yticklabelspace = yspace
-	all_ax[3].yticklabelspace = yspace
-	f
+    for i = 1:3
+
+        if i == 1
+            lines!(
+                all_ax[i],
+                resultsClassic[44].s_erp_unpadded,
+                color = colors[1],
+                label = "ClassicRIDE",
+            )
+            lines!(
+                all_ax[i],
+                resultsUnfold[44].s_erp_unpadded,
+                color = colors[2],
+                label = "UnfoldRIDE",
+            )
+        elseif i == 2
+            lines!(
+                all_ax[i],
+                resultsClassic[44].c_erp_unpadded,
+                color = colors[1],
+                label = "ClassicRIDE",
+            )
+            lines!(
+                all_ax[i],
+                resultsUnfold[44].c_erp_unpadded,
+                color = colors[2],
+                label = "UnfoldRIDE",
+            )
+        else
+            lines!(
+                all_ax[i],
+                resultsClassic[44].r_erp_unpadded,
+                color = colors[1],
+                label = "ClassicRIDE",
+            )
+            lines!(
+                all_ax[i],
+                resultsUnfold[44].r_erp_unpadded,
+                color = colors[2],
+                label = "UnfoldRIDE",
+            )
+        end
+    end
+
+    axislegend(all_ax[1]; position = :lt)
+    #linkyaxes!(all_ax...)
+    hidespines!.(all_ax, (:r, :t)...)
+    yspace = maximum(tight_yticklabel_spacing!, all_ax)
+
+    all_ax[1].yticklabelspace = yspace
+    all_ax[2].yticklabelspace = yspace
+    all_ax[3].yticklabelspace = yspace
+    f
 end
 
 # ╔═╡ 518371cd-4133-4b31-9520-b7308ab69eb0
 let
-	f = Figure()
-	ax1 = Axis(f[1,1], title="Results Unfold")
-	ax2 = Axis(f[2,1], title="Results Classic")
-	lines!(ax1, resultsUnfold[44].s_erp, label="S")
-	lines!(ax1, resultsUnfold[44].c_erp, label="C")
-	lines!(ax1, resultsUnfold[44].r_erp, label="R")
-	
-	lines!(ax2, resultsClassic[44].s_erp, label="S")
-	lines!(ax2, resultsClassic[44].c_erp, label="C")
-	lines!(ax2, resultsClassic[44].r_erp, label="R")
+    f = Figure()
+    ax1 = Axis(f[1, 1], title = "Results Unfold")
+    ax2 = Axis(f[2, 1], title = "Results Classic")
+    lines!(ax1, resultsUnfold[44].s_erp, label = "S")
+    lines!(ax1, resultsUnfold[44].c_erp, label = "C")
+    lines!(ax1, resultsUnfold[44].r_erp, label = "R")
 
-	linkaxes!(ax1, ax2)
-	axislegend(ax1)
-	current_figure()
+    lines!(ax2, resultsClassic[44].s_erp, label = "S")
+    lines!(ax2, resultsClassic[44].c_erp, label = "C")
+    lines!(ax2, resultsClassic[44].r_erp, label = "R")
+
+    linkaxes!(ax1, ax2)
+    axislegend(ax1)
+    current_figure()
 end
 
 # ╔═╡ Cell order:

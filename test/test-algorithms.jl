@@ -59,15 +59,32 @@ using RobustModels
 
         _my_prepare = (x, y) -> Unfold.prepare(collect(x), y) |> Unfold.prepare_XTX
 
-        _my_solver!(Ĥ, data, Xt, R_xx, R_xy) = Ĥ .= coef(rlm(R_xx, Xt*data, MEstimator{TukeyLoss}(); initial_scale = :mad,method=:cg))
+        _my_solver!(Ĥ, data, Xt, R_xx, R_xy) =
+            Ĥ .= coef(
+                rlm(
+                    R_xx,
+                    Xt*data,
+                    MEstimator{TukeyLoss}();
+                    initial_scale = :mad,
+                    method = :cg,
+                ),
+            )
 
-        se_solver = (x, y) -> Unfold.solver_main(x, y; prepare_fun = _my_prepare,solver_fun! = _my_solver!, show_time = true,)
+        se_solver =
+            (x, y) -> Unfold.solver_main(
+                x,
+                y;
+                prepare_fun = _my_prepare,
+                solver_fun! = _my_solver!,
+                show_time = true,
+            )
 
         #remove the C events from the evts table, these will be estimated by the ride algorithm
         evts_without_c = @subset(evts, :event .!= 'C')
 
         #run the ride algorithm
-        r, _, model = ride_algorithm(UnfoldMode, data, evts_without_c, cfg; solver = se_solver)
+        r, _, model =
+            ride_algorithm(UnfoldMode, data, evts_without_c, cfg; solver = se_solver)
         #results = r[1]
         @test supertype(typeof(model)) == UnfoldModel{Float64}
     end
@@ -352,8 +369,13 @@ end
     d = reshape(data, 1, :)
     # the model is fitted on `d`, the residue of S and R can be taken from other (e.g. unfiltered) data
     _, _, _, residue, _ = UnfoldRIDE.unfold_decomposition(d, evts, cfg; fit_kwargs = (;))
-    _, _, _, residue_other, _ =
-        UnfoldRIDE.unfold_decomposition(d, evts, cfg; fit_kwargs = (;), residue_data = d .+ 1)
+    _, _, _, residue_other, _ = UnfoldRIDE.unfold_decomposition(
+        d,
+        evts,
+        cfg;
+        fit_kwargs = (;),
+        residue_data = d .+ 1,
+    )
     @test residue_other ≈ residue .+ 1
 end
 
@@ -394,7 +416,8 @@ end
     )
     data, evts_s, evts_r, evts_c, (s_shape, r_shape, c_shape) = synthetic_ride_data()
 
-    s_erp, r_erp, c_erp = UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
+    s_erp, r_erp, c_erp =
+        UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
     @test size(s_erp) == (1, 41, 1)
     @test size(r_erp) == (1, 41, 1)
     @test size(c_erp) == (1, 81, 1)
@@ -404,7 +427,8 @@ end
     @test cor(vec(c_erp), c_shape) > 0.95
 
     # the decomposition always starts with zero components: only the latencies matter
-    s_erp2, r_erp2, c_erp2 = UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
+    s_erp2, r_erp2, c_erp2 =
+        UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
     @test (s_erp, r_erp, c_erp) == (s_erp2, r_erp2, c_erp2)
     # a start can be given
     s_erp3, r_erp3, c_erp3 = UnfoldRIDE.classic_decomposition(
@@ -437,7 +461,8 @@ end
     cfg = ride_cfg()
     @test cfg.inner_iteration_limit == 100
     @test cfg.inner_convergence == 0.01
-    s_erp, r_erp, c_erp, n = UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
+    s_erp, r_erp, c_erp, n =
+        UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
     # the components converge long before the limit
     @test 3 <= n < 100
     @test cor(vec(c_erp), c_shape) > 0.95
@@ -527,7 +552,8 @@ end
     drift = 0.01 .* (1:size(data, 2))' .- 0.01 .* sin.(2π .* (1:size(data, 2))' ./ 1500)
     data_drift = data .+ drift
     c_taper = UnfoldRIDE.classic_decomposition(data_drift, evts_s, evts_r, evts_c, cfg)[3]
-    c_notaper = UnfoldRIDE.classic_decomposition(data_drift, evts_s, evts_r, evts_c, cfg_off)[3]
+    c_notaper =
+        UnfoldRIDE.classic_decomposition(data_drift, evts_s, evts_r, evts_c, cfg_off)[3]
     @test cor(vec(c_taper), c_shape) > 0.95
     @test cor(vec(c_taper), c_shape) > cor(vec(c_notaper), c_shape)
 end
@@ -574,7 +600,15 @@ end
 
     # the released windows absorb a slow trend of the data
     drift = 0.002 .* (1:size(data, 2))'
-    s_drift = UnfoldRIDE.classic_final_decomposition(data .+ drift, evts_s, evts_r, evts_c, s0, r0, cfg)[1]
+    s_drift = UnfoldRIDE.classic_final_decomposition(
+        data .+ drift,
+        evts_s,
+        evts_r,
+        evts_c,
+        s0,
+        r0,
+        cfg,
+    )[1]
     @test abs(mean(s_drift[1, 1:25, 1]) - mean(drift)) < abs(mean(drift)) # drift is in the (released) S baseline
     @test maximum(abs.(s_drift[1, 1:25, 1])) > maximum(abs.(s_erp[1, 1:25, 1]))
 end
@@ -640,13 +674,23 @@ end
 
     # ClassicMode: the interim results are the initial state and the result of every iteration before the final pass
     for limit in (1, 3)
-        r = ride_algorithm(ClassicMode, data, evts_without_c, ride_cfg(iteration_limit = limit))[1]
+        r = ride_algorithm(
+            ClassicMode,
+            data,
+            evts_without_c,
+            ride_cfg(iteration_limit = limit),
+        )[1]
         @test length(r.interim_results) == limit
     end
 
     # UnfoldMode: one interim result per iteration before the final fit
     for limit in (1, 3)
-        r = ride_algorithm(UnfoldMode, data, evts_without_c, ride_cfg(iteration_limit = limit))[1][1]
+        r = ride_algorithm(
+            UnfoldMode,
+            data,
+            evts_without_c,
+            ride_cfg(iteration_limit = limit),
+        )[1][1]
         @test length(r.interim_results) == limit - 1
     end
 end
@@ -729,4 +773,60 @@ end
     @test r.interim_results[1].c_latencies == expected
     # the latencies are centred on the nominal latency of the C component
     @test abs(median(initial.latency) - UnfoldRIDE.c_nominal_start(cfg)) <= 0.5
+end
+
+@testset "default 4 Hz cross-correlation recovers the simulation" begin
+    # all other simulation tests use xcorr_lowpass = 8 Hz; this one keeps the defaults (4 Hz, Woody start, heuristic 4,
+    # epochwise prefilter, released final windows, post-processing) so that the default path is covered
+    sim_inputs = simulation_inputs()
+    sim_inputs.noise = PinkNoise(; noiselevel = 1)
+    data, evts, data_clean, evts_clean, data_clean_s, data_clean_r, data_clean_c =
+        simulate_default_plus_clean(sim_inputs)
+    evts_without_c = @subset(evts, :event .!= 'C')
+    evts_s = @subset(evts, :event .== 'S')
+    true_c_latency =
+        Dict(zip(evts_s.latency, @subset(evts, :event .== 'C').latency .- evts_s.latency))
+    evts_clean_s = @subset(evts_clean, :event .== 'S')
+
+    function clean_erp(x, cfg)
+        epoched = Unfold.epoch(
+            data = x,
+            tbl = evts_clean_s,
+            τ = cfg.epoch_range,
+            sfreq = cfg.sfreq,
+        )[1]
+        _, epoched = Unfold.drop_missing_epochs(evts_clean_s, epoched)
+        return vec(mean(epoched, dims = 3))
+    end
+    similarity(a, b) = findmax(xcorr(normalize(a), normalize(b)))[1]
+
+    for mode in (ClassicMode, UnfoldMode)
+        cfg = RideConfig(
+            sfreq = 100,
+            s_range = [-0.2, 0.4],
+            r_range = [0, 0.8],
+            c_range = [-0.4, 0.4],
+            c_estimation_range = [0.2, 0.9],
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+            iteration_limit = 5,
+            heuristic2_rng = MersenneTwister(1),
+        )
+        @test cfg.xcorr_lowpass == 4.0
+        output = ride_algorithm(mode, data, evts_without_c, cfg)
+        results = output[1] isa Vector ? output[1][1] : output[1]
+        events_tbl = output[2]
+
+        # measured (seed 1234): Classic S 0.95 R 0.99 C 0.90, Unfold S 0.89 R 0.99 C 0.90
+        @test similarity(clean_erp(data_clean_s, cfg), results.s_erp) > 0.85
+        @test similarity(clean_erp(data_clean_r, cfg), results.r_erp) > 0.95
+        @test similarity(clean_erp(data_clean_c, cfg), results.c_erp) > 0.8
+
+        # the estimated C latencies follow the simulated ones (measured r: Classic 0.74, Unfold 0.44)
+        s_latencies = @subset(events_tbl, :event .== 'S').latency
+        c_latencies = @subset(events_tbl, :event .== 'C').latency
+        estimated = Float64.(c_latencies .- s_latencies)
+        simulated = Float64[true_c_latency[s] for s in s_latencies]
+        @test cor(estimated, simulated) > 0.3
+    end
 end

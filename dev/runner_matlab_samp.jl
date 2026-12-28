@@ -86,7 +86,7 @@ if true == false
 end
 
 
-#test that the erp calculated on the original imported data and 
+#test that the erp calculated on the original imported data and
 #the erp calculated after concatenation and unfold.epoch() is identical
 if true == false
     channel = 44

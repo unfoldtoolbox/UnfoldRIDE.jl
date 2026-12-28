@@ -226,16 +226,10 @@ function classic_final_decomposition(
         s_full,
         [(evts_c, c_erp, c_full), (evts_r, r_erp, cfg.r_range)],
     )
-    r_erp = mean_component(
-        evts_r,
-        r_full,
-        [(evts_s, s_erp, s_full), (evts_c, c_erp, c_full)],
-    )
+    r_erp =
+        mean_component(evts_r, r_full, [(evts_s, s_erp, s_full), (evts_c, c_erp, c_full)])
     c_erp =
-        mean_component(
-            evts_c,
-            c_full,
-            [(evts_s, s_erp, s_full), (evts_r, r_erp, r_full)],
-        ) .* c_taper
+        mean_component(evts_c, c_full, [(evts_s, s_erp, s_full), (evts_r, r_erp, r_full)]) .*
+        c_taper
     return s_erp, r_erp, c_erp, (s = s_full, r = r_full, c = c_full)
 end

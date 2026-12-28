@@ -1,0 +1,3 @@
+# Modified copy of GPL-licensed MATLAB RIDE (repo is MIT) and large debug dumps: keep out of git
+mdbg/RIDE_call_dbg.m
+*.h5

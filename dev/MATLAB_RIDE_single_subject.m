@@ -23,7 +23,7 @@ cfg.comp.latency = {0,'unknown',rt};%latency for each RIDE component
 
 
 
-cfg = RIDE_cfg(cfg);%standardize 
+cfg = RIDE_cfg(cfg);%standardize
 
 results = RIDE_call(data,cfg); %run RIDE
 
@@ -64,12 +64,12 @@ for section = 1:1
 
     %set the time axis first
     t_axis = linspace(cfg.epoch_twd(1),cfg.epoch_twd(2),size(data,1));
-    
+
     %plot ERP
     figure;plot(t_axis, results.erp);    axis tight;xlabel('time after stimulus (ms)');ylabel('potential (\muV)');
     %you can simply change ERP to S
     figure;plot(t_axis, results.s);    axis tight;xlabel('time after stimulus (ms)');ylabel('potential (\muV)');
-    
+
     %if you want to plot R relative to reaction time
     %set the time axis first
     t_axis = linspace(cfg.epoch_twd(1),cfg.epoch_twd(2),size(data,1)) - mean(rt);
@@ -97,18 +97,18 @@ for section = 1:1
     twd = [100,900];%the time window to be plotted
     n = 10; %how many topos to be shown
     comp = {'erp','s','c','r'};
-    
+
     c_range = [-15,15];%specify the color range
 
-    
+
     temp = [];twd_s = round((twd-cfg.epoch_twd(1))/cfg.samp_interval);%convert the sampling point
     for j = 1:length(comp)
         eval(['temp{j} = results.',comp{j},'(twd_s(1):twd_s(2),:);']);
     end
     t_points = round(linspace(twd(1),twd(2),n));
     figure;topos_scr(temp,t_points,comp,chanlocs,'maplimits',c_range);
-        
-    
+
+
 end
 
 
@@ -119,53 +119,53 @@ for section = 1:1
     figure;plot(results.latency_c*cfg.samp_interval,results.latency_r*cfg.samp_interval,'.');
     xlabel('single trial latency of C (ms)');
     ylabel('single trial RT (ms)');
-    
+
     title(['the correlation is ',num2str(corr(results.latency_c(:),results.latency_r(:)))]);
 end
-    
+
 
 
 %% plot the single trial ERP or RIDE component
 
 for section = 1:1
-    
+
     %plot single trial ERP
     chan_index = find(strcmpi({chanlocs.labels},'Pz'));
-    
+
     t_axis = linspace(cfg.epoch_twd(1),cfg.epoch_twd(2),size(data,1));%time axis;
-    
+
     temp = single_trial_RIDE(data,results,'erp',chan_index);
     figure;imagesc(t_axis,1:size(data,3),temp');
     xlabel('time after stimulus (ms)');
     ylabel('trial index');
-    
+
     %plot single trial S
     chan_index = find(strcmpi({chanlocs.labels},'O1'));
-    
+
     t_axis = linspace(cfg.epoch_twd(1),cfg.epoch_twd(2),size(data,1));%time axis;
-    
+
     temp = single_trial_RIDE(data,results,'s',chan_index);
     figure;imagesc(t_axis,1:size(data,3),temp');xlabel('time after stimulus (ms)');ylabel('trial index');
-    
+
     %sort by the accending order of amplitude
     figure;imagesc(t_axis,1:size(data,3),temp(:,accending_index(results.amp_s(:,chan_index)))');
     xlabel('time after stimulus (ms)');ylabel('trial index');
-    
-    
+
+
     %plot single trial C
     chan_index = find(strcmpi({chanlocs.labels},'Pz'));
-    
+
     t_axis = linspace(cfg.epoch_twd(1),cfg.epoch_twd(2),size(data,1));%time axis;
-    
+
     temp = single_trial_RIDE(data,results,'c',chan_index);
     figure;imagesc(t_axis,1:size(data,3),temp');xlabel('time after stimulus (ms)');ylabel('trial index');
-    
+
     %sort by the accending order of C latency
     figure;imagesc(t_axis,1:size(data,3),temp(:,accending_index(results.latency_c))');
     xlabel('time after stimulus (ms)');ylabel('trial index');
-    
-    
-    
+
+
+
 end
 
 

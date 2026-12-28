@@ -2,9 +2,10 @@
 
 If you want to test or develop a method, it's usually a good idea to simulate some data. This is because in simulated data you know how the results should look like in the end (and in EEG data you never know the "Ground Truth"). Luckily for us, another [package of the Unfold family](https://unfoldtoolbox.github.io/UnfoldDocs/UnfoldSim.jl/stable/) makes this easy for us.
 
-To properly test the RIDE algorithm, we need a dataset including at least one component with a variable latency. [UnfoldSim](https://github.com/unfoldtoolbox/UnfoldSim.jl/tree/main) can be used to generate the EEG data and the ```SequenceDesign``` allows us to define a sequence of components with one shared onset. 
+To properly test the RIDE algorithm, we need a dataset including at least one component with a variable latency. [UnfoldSim](https://github.com/unfoldtoolbox/UnfoldSim.jl/tree/main) can be used to generate the EEG data and the ```SequenceDesign``` allows us to define a sequence of components with one shared onset.
 
 First we will load UnfoldSim and define the sample frequency and noise parameters
+
 ```julia
 using UnfoldSim # NOTE: You will need the rev="feature-sequentialSamplingModels" branch (07/2026)
 
@@ -13,8 +14,8 @@ sfreq = 100
 noise = PinkNoise(; noiselevel = 3)
 ```
 
-
 In RIDE, we generally differentiate between three different component clusters: S,C and R:
+
 - S represents the Stimulus
 - R represents a response to the Stimulus with a known variable latency
 - C represents a response to the Stimulus with an uknown variable latency
@@ -53,12 +54,12 @@ components = Dict('S' => [p1, n1], 'C' => [p3], 'R' => [resp])
 ```
 
 Additionally, we will have to overload the ```SequenceOnset``` function of UnfoldSim so that each component cluster gets a variable onset
+
 ```julia
 seq = UnfoldSim.SequenceOnset(Dict('S'=>LogNormalOnset(μ=4,σ=0.25),
-									   'C'=>UniformOnset(0.1*sfreq,0.1*sfreq),
-									   'R'=>UniformOnset(1*sfreq,1*sfreq)))
+            'C'=>UniformOnset(0.1*sfreq,0.1*sfreq),
+            'R'=>UniformOnset(1*sfreq,1*sfreq)))
 ```
-
 
 ```julia
 sequencedesign = RepeatDesign(
@@ -69,6 +70,7 @@ sequencedesign = RepeatDesign(
 ```
 
 And lastly we can simulate our data.
+
 ```julia
 data, events = simulate(MersenneTwister(42), sequencedesign, components,seq, noise)
 ```

@@ -1,48 +1,18 @@
-function unfold_pattern_matching(latencies_df, data_residuals_continous, c_erp, evts, cfg)
-    #epoch residue
-    evts_s = @subset(evts, :event .== 'S')
-    data_residuals_epoched, times = Unfold.epoch(
-        data = data_residuals_continous,
-        tbl = evts_s,
-        τ = cfg.epoch_range,
-        sfreq = cfg.sfreq,
-    )
-    n, data_residuals_epoched = Unfold.drop_missing_epochs(evts_s, data_residuals_epoched)
+"""
+    unfold_decomposition(data, evts_with_c, cfg; fit_kwargs, residue_data = data)
 
-    #TODO: Implement tukey window here
-    for e in axes(data_residuals_epoched[:, :, :], 3)
-        #TODO: Fix the error of dimension mismatch here
-        @debug "Size of epoch $e: " size(data_residuals_epoched[:, :, e])
+Fit the S, R and C components with an Unfold model on `data` (channels, samples).
 
-        @debug "Size of after tukey window: " size(
-            tukey_window(
-                data_residuals_epoched[:, :, e],
-                cfg.epoch_range,
-                cfg.tukey_window,
-                cfg,
-            ),
-        )
-        data_residuals_epoched[:, :, e] = tukey_window(
-            data_residuals_epoched[:, :, e],
-            cfg.epoch_range,
-            cfg.tukey_window,
-            cfg,
-        )
-    end
+# Keyword arguments
+- `fit_kwargs`: keyword arguments passed to `fit`.
+- `residue_data = data`: The data the returned residue is calculated from (this residue is the residue of S and R
+  only, C is not subtracted). The residue is used for the C latency estimation, which uses the unfiltered data like
+  the original RIDE; the model itself is fitted on `data`.
 
-    xc, result, onset = findxcorrpeak(data_residuals_epoched[1, :, :], c_erp)
-
-    for (i, row) in enumerate(eachrow(latencies_df))
-        if (row.fixed)
-            continue
-        end
-        row.latency = result[i]
-    end
-
-    return latencies_df, xc, onset
-end
-
-function unfold_decomposition(data, evts_with_c, cfg; fit_kwargs)
+# Returns
+- `s_erp`, `r_erp`, `c_erp`, `residue`, `model`
+"""
+function unfold_decomposition(data, evts_with_c, cfg; fit_kwargs, residue_data = data)
     #unfold deconvolution; TODO: make the fit more general, i.e. let the user provide the model structure
     m = fit(
         UnfoldModel,
@@ -65,7 +35,7 @@ function unfold_decomposition(data, evts_with_c, cfg; fit_kwargs)
     c_erp = erps['C']
 
     yhat = predict(m, exclude_basis = 'C', overlap = true)
-    y = data
+    y = residue_data
     residuals_without_SR = Unfold._residuals(UnfoldModel, yhat, y)
 
     return s_erp, r_erp, c_erp, residuals_without_SR, m

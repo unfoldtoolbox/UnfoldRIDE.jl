@@ -65,8 +65,9 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
     # During the last iteration the original data is used.
     data, raw_data = filter_before(data, cfg)
 
+    # the ERP and the components are post-processed relative to the unfiltered data
     data_epoched, evts_s, evts_r, evts, number_epochs =
-        prepare_epoch_info(data, evts, cfg)
+        prepare_epoch_info(raw_data, evts, cfg)
     cfg = clip_r_range(cfg, evts_s, evts_r)
     raw_erp = mean(data_epoched, dims = 3)[:, :, 1]
     interim_results = [Vector{RideResults}() for _ = 1:n_channels]
@@ -107,11 +108,14 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
     end
 
     # the initial estimate counts as history (like in the original RIDE)
-    c_latencies_df_prev_prev = nothing
-    c_latencies_df_prev = deepcopy(c_latencies_df)
+    c_latencies_history = (prev = deepcopy(c_latencies_df), prev_prev = nothing)
 
     ## iteration start
-    for i in range(1, cfg.iteration_limit)
+    final_ranges = (s = cfg.s_range, r = cfg.r_range, c = c_range_adjusted(cfg.c_range))
+    for iteration = 1:cfg.iteration_limit
+        # the last iteration is the final pass, also if (almost) all latencies are fixed
+        final = iteration == cfg.iteration_limit || latencies_converged(c_latencies_df)
+
         ## decompose data into S, R and C components using the current C latencies
         decomposed = [
             classic_decomposition(
@@ -124,6 +128,45 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
         ]
         s_erp, r_erp, c_erp = [reduce(vcat, getindex.(decomposed, k)) for k = 1:3]
         ##
+
+        if final
+            ##final pass using the mean instead of median on the original (unfiltered) data
+            if cfg.release_windows_in_final
+                # the windows of the components are released (S and R over the whole epoch, C open to the end of the epoch)
+                final_decomposition = [
+                    classic_final_decomposition(
+                        raw_data[ch:ch, :],
+                        evts_s,
+                        evts_r,
+                        evts_c,
+                        s_erp[ch:ch, :, :],
+                        r_erp[ch:ch, :, :],
+                        cfg,
+                    ) for ch = 1:n_channels
+                ]
+                s_erp, r_erp, c_erp =
+                    [reduce(vcat, getindex.(final_decomposition, k)) for k = 1:3]
+                final_ranges = final_decomposition[1][4]
+            else
+                final_decomposition = [
+                    classic_decomposition(
+                        raw_data[ch:ch, :],
+                        evts_s,
+                        evts_r,
+                        evts_c,
+                        cfg;
+                        start = (s_erp[ch:ch, :, :], r_erp[ch:ch, :, :]),
+                        iterations = 1,
+                        average = mean,
+                        taper = false,
+                    ) for ch = 1:n_channels
+                ]
+                s_erp, r_erp, c_erp =
+                    [reduce(vcat, getindex.(final_decomposition, k)) for k = 1:3]
+            end
+            break
+            ##
+        end
 
         ## update C latencies via pattern matching
         #perform the pattern matching on the data with the S and R components subtracted
@@ -138,22 +181,17 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
                 cfg.sfreq,
             ) for ch = 1:n_channels
         )
-        xcorr, m, onset = c_pattern_matching(data_subtracted_s_and_r, c_erp[:, :, 1], evts_s, cfg)
         ##
 
         ## update latencies and apply heuristics
-        update_c_latencies!(
+        c_latencies_history = update_latencies_from_residue!(
             c_latencies_df,
-            c_latencies_df_prev,
-            c_latencies_df_prev_prev,
-            xcorr,
-            m,
-            onset,
+            c_latencies_history,
+            data_subtracted_s_and_r,
+            c_erp[:, :, 1],
+            evts_s,
             cfg,
         )
-
-        c_latencies_df_prev_prev = deepcopy(c_latencies_df_prev)
-        c_latencies_df_prev = deepcopy(c_latencies_df)
         evts_c = build_c_evts_table(c_latencies_df, evts_s, cfg)
         ##
 
@@ -172,41 +210,6 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
         end
     end
 
-    ##last iteration using the mean instead of median on the original (unfiltered) data
-    if cfg.release_windows_in_final
-        # the windows of the components are released (S and R over the whole epoch, C open to the end of the epoch)
-        final = [
-            classic_final_decomposition(
-                raw_data[ch:ch, :],
-                evts_s,
-                evts_r,
-                evts_c,
-                s_erp[ch:ch, :, :],
-                r_erp[ch:ch, :, :],
-                cfg,
-            ) for ch = 1:n_channels
-        ]
-        s_erp, r_erp, c_erp = [reduce(vcat, getindex.(final, k)) for k = 1:3]
-        final_ranges = final[1][4]
-    else
-        decomposed = [
-            classic_decomposition(
-                raw_data[ch:ch, :],
-                evts_s,
-                evts_r,
-                evts_c,
-                cfg;
-                start = (s_erp[ch:ch, :, :], r_erp[ch:ch, :, :]),
-                iterations = 1,
-                average = mean,
-                taper = false,
-            ) for ch = 1:n_channels
-        ]
-        s_erp, r_erp, c_erp = [reduce(vcat, getindex.(decomposed, k)) for k = 1:3]
-        final_ranges = (s = cfg.s_range, r = cfg.r_range)
-    end
-    ##
-
     results = Vector{RideResults}()
     for ch = 1:n_channels
         r = create_results(
@@ -219,6 +222,9 @@ function ride_classic(data::Array{Float64,2}, evts, cfg::RideConfig)
             cfg;
             s_range = final_ranges.s,
             r_range = final_ranges.r,
+            c_range = final_ranges.c,
+            evts_c = evts_c,
+            data_length = size(raw_data, 2),
         )
         r.interim_results = interim_results[ch]
         push!(results, r)

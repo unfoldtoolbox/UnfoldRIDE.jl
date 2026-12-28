@@ -22,7 +22,10 @@ window, i.e. relative to the stimulus onset) is within this range are considered
 Only used during the UnfoldRIDE algorithm.
 - `epoch_range::Vector{Float64}`: The range of one epoch centered around the stimulus onset.
 - `iteration_limit::Int = 4`: The maximum number of iterations of the RIDE algorithm. This 
-is for the outer decomposition-latency estimation loop.
+is for the outer decomposition-latency estimation loop. The last iteration is the final pass (mean of the original data in
+ClassicMode, final fit without robust solver in UnfoldMode), no latency update and decomposition follows it, so that
+`iteration_limit` decompositions are made in total (before: `iteration_limit` iterations plus an extra final pass). The
+algorithm ends earlier (with the final pass) if at least 99 % of the latencies are fixed.
 - `heuristic1::Bool = true`: A flag to enable/disable heuristic 1. This heursitic ensures a 
 monoton latency evolution.
 - `heuristic2::Bool = true`: A flag to enable/disable heuristic 2. This heuristic randomizes
@@ -60,6 +63,12 @@ between two iterations is smaller than this fraction of the decrease in the firs
 onset (in seconds, at the median reaction time). `r_range` is shortened accordingly if the R window would start earlier,
 like in the original RIDE (`rwd`). The end of the window is always limited to the end of the epoch. `nothing` only
 limits the window to the epoch.
+- `baseline_range::Union{Nothing,Vector{Float64}} = [0.0, 0.2]`: The range (relative to the stimulus onset) used to baseline correct the final
+components like the original RIDE does (200 ms after the stimulus). All components are corrected to a zero mean in this range and
+the S component gets the baseline level of the ERP. `nothing` disables the baseline correction.
+- `residue_to_c::Bool = true`: Add the residue (the ERP minus the sum of the stimulus-locked components) to the C component, which
+absorbs the part of the data that is not explained by S, R and C (as in the original RIDE). With `false` the residue is only
+returned in `RideResults.residue`.
 - `save_interim_results::Bool = false`: A flag to enable/disable saving the interim results of
 each iteration of the RIDE algorithm.
 
@@ -108,10 +117,13 @@ cfg = RideConfig(
     inner_iteration_limit::Int = 100
     inner_convergence::Float64 = 0.01
     r_min_onset::Union{Nothing,Float64} = 0.2
+    baseline_range::Union{Nothing,Vector{Float64}} = [0.0, 0.2]
+    residue_to_c::Bool = true
     save_interim_results::Bool = false
     @assert initial_latency_method in (:woody, :peak) "initial_latency_method must be :woody or :peak"
     @assert 0 <= taper_fraction < 0.5 "taper_fraction must be in [0, 0.5)"
     @assert xcorr_lowpass > 0 "xcorr_lowpass must be positive"
+    @assert isnothing(baseline_range) || baseline_range[1] < baseline_range[2] "baseline_range must be an increasing range"
     @assert inner_iteration_limit >= 1 "inner_iteration_limit must be at least 1"
     @assert inner_convergence >= 0 "inner_convergence must not be negative"
     @assert 0 <= heuristic3_threshhold <= 1 "heuristic3_threshhold must be between 0 and 1"
@@ -158,6 +170,14 @@ only filled when the algorithm is run with the `save_interim_results` flag.
 - `c_erp_unpadded::Array{Float64}`: The ERP of the C component, unpadded.
 - `c_latencies::Array{Int64}`: The latencies of the C component 
 onset.
+- `s_erp_sl::Array{Float64}`, `r_erp_sl::Array{Float64}`, `c_erp_sl::Array{Float64}`: The stimulus-locked averages of the
+S, R and C component, i.e. the components placed at their single-trial latencies and averaged over the epochs (the part of
+the ERP each component explains), in epoch length. Only filled in the final result.
+- `erp_new::Array{Float64}`: The reconstructed ERP, the sum of the S, R and C component (`s_erp + r_erp + c_erp`). Only filled in the final result.
+- `residue::Array{Float64}`: The residue, i.e. the ERP minus the sum of the stimulus-locked components. It is added to `c_erp` (and
+`c_erp_sl`) if `cfg.residue_to_c` is set. Only filled in the final result.
+
+The components of the final result are baseline corrected, see `baseline_range`; interim results are not post-processed.
 """
 @with_kw mutable struct RideResults
     interim_results::Vector{RideResults} = []
@@ -169,4 +189,9 @@ onset.
     r_erp_unpadded::Array{Float64} = []
     c_erp_unpadded::Array{Float64} = []
     c_latencies::Array{Int64} = []
+    s_erp_sl::Array{Float64} = []
+    r_erp_sl::Array{Float64} = []
+    c_erp_sl::Array{Float64} = []
+    erp_new::Array{Float64} = []
+    residue::Array{Float64} = []
 end

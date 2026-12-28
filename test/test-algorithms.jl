@@ -615,3 +615,90 @@ end
     @test released.c_latencies == kept.c_latencies
 end
 
+
+@testset "iteration_limit includes the final pass" begin
+    sim_inputs = simulation_inputs()
+    sim_inputs.noise = PinkNoise(; noiselevel = 1)
+    data, evts, = simulate_default_plus_clean(sim_inputs)
+    evts_without_c = @subset(evts, :event .!= 'C')
+    function ride_cfg(; kwargs...)
+        return RideConfig(;
+            sfreq = 100,
+            s_range = [-0.2, 0.4],
+            r_range = [0, 0.8],
+            c_range = [-0.4, 0.4],
+            c_estimation_range = [0.2, 0.9],
+            xcorr_lowpass = 8.0,
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+            save_interim_results = true,
+            heuristic1 = false, # no latencies are fixed, so the algorithm does not stop early
+            kwargs...,
+        )
+    end
+
+    # ClassicMode: the interim results are the initial state and the result of every iteration before the final pass
+    for limit in (1, 3)
+        r = ride_algorithm(ClassicMode, data, evts_without_c, ride_cfg(iteration_limit = limit))[1]
+        @test length(r.interim_results) == limit
+    end
+
+    # UnfoldMode: one interim result per iteration before the final fit
+    for limit in (1, 3)
+        r = ride_algorithm(UnfoldMode, data, evts_without_c, ride_cfg(iteration_limit = limit))[1][1]
+        @test length(r.interim_results) == limit - 1
+    end
+end
+
+@testset "post-processed final results" begin
+    sim_inputs = simulation_inputs()
+    sim_inputs.noise = PinkNoise(; noiselevel = 1)
+    data, evts, = simulate_default_plus_clean(sim_inputs)
+    evts_without_c = @subset(evts, :event .!= 'C')
+    function ride_cfg(; kwargs...)
+        return RideConfig(;
+            sfreq = 100,
+            s_range = [-0.2, 0.4],
+            r_range = [0, 0.8],
+            c_range = [-0.4, 0.4],
+            c_estimation_range = [0.2, 0.9],
+            xcorr_lowpass = 8.0,
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+            iteration_limit = 2,
+            kwargs...,
+        )
+    end
+    epoch_length = round(Int, (1.6 + 0.3) * 100) + 1
+    bl = 31:50 # 0 to 0.2 s after the stimulus
+
+    classic = ride_algorithm(ClassicMode, data, evts_without_c, ride_cfg())[1]
+    unfold = ride_algorithm(UnfoldMode, data, evts_without_c, ride_cfg())[1][1]
+    for r in (classic, unfold)
+        for field in (:s_erp_sl, :r_erp_sl, :c_erp_sl, :erp_new, :residue, :raw_erp)
+            @test length(getfield(r, field)) == epoch_length
+        end
+        @test r.erp_new ≈ r.s_erp .+ r.r_erp .+ r.c_erp
+        # components are baseline corrected, S has the level of the ERP
+        @test abs(mean(r.r_erp[bl])) < 1e-8
+        @test abs(mean(r.c_erp[bl])) < 1e-8
+        @test mean(r.s_erp[bl]) ≈ mean(r.raw_erp[bl])
+        # with the residue in C the stimulus-locked components reconstruct the ERP (up to a constant)
+        total = r.s_erp_sl .+ r.r_erp_sl .+ r.c_erp_sl
+        @test std(total .- r.raw_erp) < 1e-8
+    end
+    # the raw ERP is the ERP of the unfiltered data
+    evts_s = @subset(evts_without_c, :event .== 'S')
+    epoched = Unfold.epoch(data = data, tbl = evts_s, τ = [-0.3, 1.6], sfreq = 100)[1]
+    _, epoched = Unfold.drop_missing_epochs(evts_s, epoched)
+    @test classic.raw_erp ≈ mean(epoched, dims = 3)[1, :, 1]
+
+    # without the residue in C, the residue is the part of the ERP the stimulus-locked components do not explain
+    for r in (
+        ride_algorithm(ClassicMode, data, evts_without_c, ride_cfg(residue_to_c = false))[1],
+    )
+        total = r.s_erp_sl .+ r.r_erp_sl .+ r.c_erp_sl
+        @test std(total .+ r.residue .- r.raw_erp) < 1e-8
+        @test std(total .- r.raw_erp) > 1e-3
+    end
+end

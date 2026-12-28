@@ -54,7 +54,7 @@ The R window is limited like in the original RIDE: at the median reaction time i
 The time window (relative to the S component) in which the C component is looked for initially. With `initial_latency_method = :woody` (the default, see below) the window of every trial is cross-correlated with the other trials, and the **centre of the window is the C onset of the median trial**: the `c_range` is placed around the centre of the `c_estimation_range`. For the sample data of the original RIDE (C in `[100, 900]` ms) this means `c_estimation_range = [0.1, 0.9]` and `c_range = [-0.4, 0.4]`.
 
 ## `tukey_window`
-The range (relative to the S component) in which the onset of the C component may be found during the cross-correlation. Latencies outside of this range are not considered when the peak of the cross-correlation is searched. (The name is historical: earlier versions applied a Tukey window to the data, now the search range is limited like in the original RIDE.)
+The range (relative to the S component) in which the onset of the C component may be found during the cross-correlation. Latencies outside of this range are not considered when the peak of the cross-correlation is searched.
 
 ## `formulas`
 A Vector containing formulas for the S, R, and C component. These will be used for the Unfold regression model. The formulas will be ignored in the ClassicRIDE algorithm.

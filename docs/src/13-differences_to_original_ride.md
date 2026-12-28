@@ -1,6 +1,6 @@
 # Differences to the original RIDE
 
-`ClassicMode` is meant to **behave** like the [original MATLAB RIDE](https://github.com/guangouyang/RIDE) (`RIDE_call`), so that the results on real data agree closely. It is not a line by line port: UnfoldRIDE works on continuous data and event tables and uses Julia packages (`Unfold.epoch`, `DSP`, `FFTW`, ...) instead of the MATLAB helper functions. Numerical identity with MATLAB is not a goal.
+`ClassicMode` is meant to **behave** like the [original MATLAB RIDE](https://github.com/guangouyang/RIDE) (`RIDE_call`), so that the results on real data agree closely. Note that UnfoldRIDE intentionally works on continuous data and event tables and uses Julia packages (`Unfold.epoch`, `DSP`, `FFTW`, ...) instead of reimplementing the MATLAB helper functions.
 
 `UnfoldMode` uses the same algorithm as `ClassicMode` with one intended difference: the iterative decomposition into S, R and C is replaced by an [Unfold](https://github.com/unfoldtoolbox/Unfold.jl) deconvolution.
 

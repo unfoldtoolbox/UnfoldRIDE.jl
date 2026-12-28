@@ -301,6 +301,39 @@ function woody_latency_estimation(data_epoched::Array{Float64,3}, cfg::RideConfi
 end
 
 """
+    clip_r_range(cfg::RideConfig, evts_s, evts_r)
+
+Limit the R window like the original RIDE: At the median reaction time the window may not start earlier than
+`cfg.r_min_onset` after the stimulus onset and may not end later than the end of the epoch.
+
+# Returns
+- `cfg::RideConfig`: A copy of `cfg` with the adapted `r_range` (`cfg` itself if nothing had to be changed).
+"""
+function clip_r_range(cfg::RideConfig, evts_s, evts_r)
+    median_reaction_time = median(evts_r.latency .- evts_s.latency) / cfg.sfreq
+    r_start = cfg.r_range[1]
+    if !isnothing(cfg.r_min_onset)
+        r_start = max(r_start, cfg.r_min_onset - median_reaction_time)
+    end
+    r_end = min(cfg.r_range[2], cfg.epoch_range[2] - median_reaction_time)
+    @assert r_start < r_end "The R window ([$r_start, $r_end] s relative to the reaction) is empty after limiting it to [$(cfg.r_min_onset), $(cfg.epoch_range[2])] s after the stimulus"
+    if [r_start, r_end] == cfg.r_range
+        return cfg
+    end
+    @debug "R range limited to [$r_start, $r_end]"
+    return reconstruct(cfg, r_range = [r_start, r_end])
+end
+
+"""
+    window_length(range, sfreq)
+
+Number of samples of a window with the given `range` (in seconds) as cut by `Unfold.epoch`.
+"""
+function window_length(range, sfreq)
+    return round(Int, range[2] * sfreq) - round(Int, range[1] * sfreq) + 1
+end
+
+"""
     c_range_adjusted(c_range::Vector{Float64})
 
 Helper Function to adjust the c_range to be from 0 to the difference of the original c_range.
@@ -672,6 +705,8 @@ end
 
 Create a RideResults object from the given parameters.
 Pads component erps to be the same length as one epoch. Result also includes unpadded versions.
+The S and R component start at the beginning of `s_range` and `r_range` (relative to the S and R event); pass the
+ranges of the components if they differ from the ones in the config (released windows).
 Changes the c_latencies to be from stimulus onset instead of epoch start.
 
 # Returns
@@ -684,17 +719,19 @@ function create_results(
     r_erp::Vector,
     c_erp::Vector,
     c_latencies_df,
-    cfg::RideConfig,
+    cfg::RideConfig;
+    s_range = cfg.s_range,
+    r_range = cfg.r_range,
 )
     evts_s = @subset(evts, :event .== 'S')
     evts_r = @subset(evts, :event .== 'R')
 
     # pad erps to have the same size as one epoch
-    mean_s_latency = round(Int, ((-cfg.epoch_range[1] + cfg.s_range[1]) * cfg.sfreq))
+    mean_s_latency = round(Int, ((-cfg.epoch_range[1] + s_range[1]) * cfg.sfreq))
     evts_r_latencies_from_s = (evts_r.latency - evts_s.latency)
     median_r_latency = round(
         Int,
-        median(evts_r_latencies_from_s) + (cfg.r_range[1] * cfg.sfreq) -
+        median(evts_r_latencies_from_s) + (r_range[1] * cfg.sfreq) -
         (cfg.epoch_range[1] * cfg.sfreq),
     )
     median_c_latency = round(Int, median(c_latencies_df.latency))

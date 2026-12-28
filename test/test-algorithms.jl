@@ -355,3 +355,263 @@ end
         UnfoldRIDE.unfold_decomposition(d, evts, cfg; fit_kwargs = (;), residue_data = d .+ 1)
     @test residue_other ≈ residue .+ 1
 end
+
+# continuous data with S, R and C components with known shapes and latencies
+function synthetic_ride_data(; n_trials = 60, noise = 0.0, rng = MersenneTwister(5))
+    spacing = 400
+    s_shape = [sin(π * i / 40)^2 for i = 0:40]               # s_range [0, 0.4]
+    r_shape = [exp(-((i - 20) / 6)^2) for i = 0:40]          # r_range [0, 0.4]
+    c_shape = [0.8 * exp(-((i - 40) / 10)^2) for i = 0:80]   # c_range [-0.4, 0.4]
+    data = zeros(1, 100 + n_trials * spacing)
+    evts_s = DataFrame(event = Char[], latency = Int[])
+    evts_r = DataFrame(event = Char[], latency = Int[])
+    evts_c = DataFrame(event = Char[], latency = Int[])
+    for t = 1:n_trials
+        s = 100 + (t - 1) * spacing + 1
+        r = s + 100 + rand(rng, 0:60)
+        c = s + 30 + rand(rng, 0:60) # onset of the C window
+        data[1, s:(s+40)] .+= s_shape
+        data[1, r:(r+40)] .+= r_shape
+        data[1, c:(c+80)] .+= c_shape
+        push!(evts_s, (event = 'S', latency = s))
+        push!(evts_r, (event = 'R', latency = r))
+        push!(evts_c, (event = 'C', latency = c))
+    end
+    data .+= noise .* randn(rng, size(data))
+    return data, evts_s, evts_r, evts_c, (s_shape, r_shape, c_shape)
+end
+
+@testset "classic decomposition" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    data, evts_s, evts_r, evts_c, (s_shape, r_shape, c_shape) = synthetic_ride_data()
+
+    s_erp, r_erp, c_erp = UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
+    @test size(s_erp) == (1, 41, 1)
+    @test size(r_erp) == (1, 41, 1)
+    @test size(c_erp) == (1, 81, 1)
+    # the components are recovered
+    @test cor(vec(s_erp), s_shape) > 0.95
+    @test cor(vec(r_erp), r_shape) > 0.95
+    @test cor(vec(c_erp), c_shape) > 0.95
+
+    # the decomposition always starts with zero components: only the latencies matter
+    s_erp2, r_erp2, c_erp2 = UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
+    @test (s_erp, r_erp, c_erp) == (s_erp2, r_erp2, c_erp2)
+    # a start can be given
+    s_erp3, r_erp3, c_erp3 = UnfoldRIDE.classic_decomposition(
+        data,
+        evts_s,
+        evts_r,
+        evts_c,
+        cfg;
+        start = (s_erp, r_erp),
+        iterations = 1,
+        average = mean,
+    )
+    @test cor(vec(c_erp3), c_shape) > 0.95
+end
+
+
+@testset "classic decomposition convergence" begin
+    ride_cfg(; kwargs...) = RideConfig(;
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        kwargs...,
+    )
+    data, evts_s, evts_r, evts_c, (s_shape, r_shape, c_shape) = synthetic_ride_data()
+
+    cfg = ride_cfg()
+    @test cfg.inner_iteration_limit == 100
+    @test cfg.inner_convergence == 0.01
+    s_erp, r_erp, c_erp, n = UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
+    # the components converge long before the limit
+    @test 3 <= n < 100
+    @test cor(vec(c_erp), c_shape) > 0.95
+
+    # the limit of iterations is respected
+    n_limited = UnfoldRIDE.classic_decomposition(
+        data,
+        evts_s,
+        evts_r,
+        evts_c,
+        ride_cfg(inner_iteration_limit = 2),
+    )[4]
+    @test n_limited == 2
+
+    # a looser convergence criterion stops earlier (or at the same time)
+    n_loose = UnfoldRIDE.classic_decomposition(
+        data,
+        evts_s,
+        evts_r,
+        evts_c,
+        ride_cfg(inner_convergence = 10.0),
+    )[4]
+    @test n_loose <= n
+
+    # an explicit number of iterations is a limit, too
+    n_explicit =
+        UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg; iterations = 1)[4]
+    @test n_explicit == 1
+    @test_throws AssertionError ride_cfg(inner_iteration_limit = 0)
+end
+
+
+@testset "estimate_component and tapered decomposition" begin
+    cfg = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+    )
+    @test cfg.taper_fraction == 0.2
+
+    # epochs with a trend and an offset around a bump
+    n = 100
+    bump = [exp(-((i - 50) / 10)^2) for i = 1:n]
+    epochs = zeros(1, n, 20)
+    for e = 1:20
+        epochs[1, :, e] = bump .+ (0.01 * e) .* (1:n) .+ e
+    end
+    erp = UnfoldRIDE.estimate_component(epochs, cfg)
+    @test size(erp) == (1, n, 1)
+    # the offsets and trends are removed, the component is tapered to zero at the edges
+    @test abs(erp[1, 1, 1]) < 1e-10
+    @test abs(erp[1, end, 1]) < 1e-10
+    @test cor(vec(erp), bump) > 0.99
+    @test maximum(abs.(erp)) < 1.5
+
+    # no detrending and tapering if switched off
+    erp_raw = UnfoldRIDE.estimate_component(epochs, cfg; taper = false)
+    @test erp_raw == median(epochs, dims = 3)
+    cfg_off = RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        taper_fraction = 0.0,
+    )
+    @test UnfoldRIDE.estimate_component(epochs, cfg_off) == erp_raw
+    @test_throws AssertionError RideConfig(
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        taper_fraction = 0.6,
+    )
+
+    # slow drifts in the continuous data do not distort the components
+    data, evts_s, evts_r, evts_c, (s_shape, r_shape, c_shape) = synthetic_ride_data()
+    drift = 0.01 .* (1:size(data, 2))' .- 0.01 .* sin.(2π .* (1:size(data, 2))' ./ 1500)
+    data_drift = data .+ drift
+    c_taper = UnfoldRIDE.classic_decomposition(data_drift, evts_s, evts_r, evts_c, cfg)[3]
+    c_notaper = UnfoldRIDE.classic_decomposition(data_drift, evts_s, evts_r, evts_c, cfg_off)[3]
+    @test cor(vec(c_taper), c_shape) > 0.95
+    @test cor(vec(c_taper), c_shape) > cor(vec(c_notaper), c_shape)
+end
+
+
+@testset "classic final decomposition with released windows" begin
+    ride_cfg(; kwargs...) = RideConfig(;
+        sfreq = 100,
+        s_range = [0, 0.4],
+        r_range = [0, 0.4],
+        c_range = [-0.4, 0.4],
+        c_estimation_range = [0.2, 0.9],
+        tukey_window = [0.2, 0.8],
+        epoch_range = [-0.3, 1.6],
+        kwargs...,
+    )
+    cfg = ride_cfg()
+    @test cfg.release_windows_in_final
+    @test !ride_cfg(release_windows_in_final = false).release_windows_in_final
+
+    data, evts_s, evts_r, evts_c, (s_shape, r_shape, c_shape) = synthetic_ride_data()
+    s0, r0, c0, _ = UnfoldRIDE.classic_decomposition(data, evts_s, evts_r, evts_c, cfg)
+    s_erp, r_erp, c_erp, ranges =
+        UnfoldRIDE.classic_final_decomposition(data, evts_s, evts_r, evts_c, s0, r0, cfg)
+
+    # S and R cover the whole epoch (191 samples), C starts at its window and is open to the end of the epoch
+    n_epoch = 191
+    n0 = UnfoldRIDE.c_nominal_start(cfg)
+    @test size(s_erp) == (1, n_epoch, 1)
+    @test size(r_erp) == (1, n_epoch, 1)
+    @test size(c_erp) == (1, n_epoch - n0, 1)
+    @test ranges.s == cfg.epoch_range
+    @test ranges.c[1] == 0
+    median_rt = median(evts_r.latency .- evts_s.latency) / 100
+    @test ranges.r ≈ cfg.epoch_range .- median_rt
+
+    # the components are found at the expected positions (S at 0 s = sample 31 of the epoch)
+    @test cor(s_erp[1, 31:71, 1], s_shape) > 0.95
+    @test maximum(abs.(s_erp[1, 1:25, 1])) < 0.2
+    @test cor(c_erp[1, 1:81, 1], c_shape) > 0.9
+    r_peak = findmax(r_erp[1, :, 1])[2]
+    r_peak_expected = round(Int, (median_rt + 0.3) * 100) + 20 + 1
+    @test abs(r_peak - r_peak_expected) <= 3
+
+    # the released windows absorb a slow trend of the data
+    drift = 0.002 .* (1:size(data, 2))'
+    s_drift = UnfoldRIDE.classic_final_decomposition(data .+ drift, evts_s, evts_r, evts_c, s0, r0, cfg)[1]
+    @test abs(mean(s_drift[1, 1:25, 1]) - mean(drift)) < abs(mean(drift)) # drift is in the (released) S baseline
+    @test maximum(abs.(s_drift[1, 1:25, 1])) > maximum(abs.(s_erp[1, 1:25, 1]))
+end
+
+@testset "classic algorithm with released windows" begin
+    sim_inputs = simulation_inputs()
+    sim_inputs.noise = PinkNoise(; noiselevel = 1)
+    data, evts, = simulate_default_plus_clean(sim_inputs)
+    evts_without_c = @subset(evts, :event .!= 'C')
+    function run_cfg(; kwargs...)
+        cfg = RideConfig(;
+            sfreq = 100,
+            s_range = [-0.2, 0.4],
+            r_range = [0, 0.8],
+            c_range = [-0.4, 0.4],
+            c_estimation_range = [0.2, 0.9],
+            xcorr_lowpass = 8.0,
+            tukey_window = [0.2, 0.8],
+            epoch_range = [-0.3, 1.6],
+            iteration_limit = 3,
+            kwargs...,
+        )
+        return ride_algorithm(ClassicMode, data, evts_without_c, cfg)[1]
+    end
+    released = run_cfg()
+    kept = run_cfg(release_windows_in_final = false)
+    epoch_length = round(Int, (1.6 + 0.3) * 100) + 1
+    # all results are padded to the epoch length in both cases
+    for r in (released, kept)
+        @test length(r.s_erp) == epoch_length
+        @test length(r.r_erp) == epoch_length
+        @test length(r.c_erp) == epoch_length
+    end
+    # released windows: the unpadded components cover the whole epoch
+    @test length(released.s_erp_unpadded) == epoch_length
+    @test length(released.r_erp_unpadded) == epoch_length
+    @test length(kept.s_erp_unpadded) == round(Int, 0.6 * 100) + 1
+    @test length(kept.r_erp_unpadded) == round(Int, 0.8 * 100) + 1
+    @test released.c_latencies == kept.c_latencies
+end
+

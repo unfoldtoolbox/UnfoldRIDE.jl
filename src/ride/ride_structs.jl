@@ -44,7 +44,22 @@ latency. The latencies are centred on their median. `:peak` picks the maximum ab
 - `xcorr_lowpass::Float64 = 4.0`: Cutoff (Hz) of the low-pass filter used for the cross-correlation, i.e. for the Woody-style
 initial latency estimation and the pattern matching (applied if `filtering[1]` is true).
 - `taper_fraction::Float64 = 0.2`: Fraction of a window at each edge that is used for linear detrending and
-tapered with a Tukey window (alpha = 2 * `taper_fraction`).
+tapered with a Tukey window (alpha = 2 * `taper_fraction`). The windows of the S, R and C component are detrended
+and tapered in the iterations of ClassicMode like in the original RIDE (0 switches this off).
+- `release_windows_in_final::Bool = true`: ClassicMode only. In the final pass (mean of the unfiltered data) the windows of
+the components are released like in the original RIDE: S and R are estimated over the whole epoch, C from the start of its
+window to the end of the epoch (tapered at the beginning), so that slow trends are absorbed by the components instead of being
+cut off. With `false` the windows of `s_range`, `r_range` and `c_range` are kept. UnfoldMode cannot release the windows of
+the final deconvolution (the basis functions are fixed), this option is ignored there.
+- `inner_iteration_limit::Int = 100`: The maximum number of iterations of the inner decomposition of ClassicMode (the
+alternating estimation of S, R and C for fixed C latencies). A component stops being updated as soon as it converged, see
+`inner_convergence`; before the number of iterations was fixed to 25.
+- `inner_convergence::Float64 = 0.01`: A component of the inner decomposition has converged if the decrease of its change
+between two iterations is smaller than this fraction of the decrease in the first iterations (as in the original RIDE).
+- `r_min_onset::Union{Nothing,Float64} = 0.2`: The earliest start of the R component window relative to the stimulus
+onset (in seconds, at the median reaction time). `r_range` is shortened accordingly if the R window would start earlier,
+like in the original RIDE (`rwd`). The end of the window is always limited to the end of the epoch. `nothing` only
+limits the window to the epoch.
 - `save_interim_results::Bool = false`: A flag to enable/disable saving the interim results of
 each iteration of the RIDE algorithm.
 
@@ -89,10 +104,16 @@ cfg = RideConfig(
     initial_latency_method::Symbol = :woody
     xcorr_lowpass::Float64 = 4.0
     taper_fraction::Float64 = 0.2
+    release_windows_in_final::Bool = true
+    inner_iteration_limit::Int = 100
+    inner_convergence::Float64 = 0.01
+    r_min_onset::Union{Nothing,Float64} = 0.2
     save_interim_results::Bool = false
     @assert initial_latency_method in (:woody, :peak) "initial_latency_method must be :woody or :peak"
     @assert 0 <= taper_fraction < 0.5 "taper_fraction must be in [0, 0.5)"
     @assert xcorr_lowpass > 0 "xcorr_lowpass must be positive"
+    @assert inner_iteration_limit >= 1 "inner_iteration_limit must be at least 1"
+    @assert inner_convergence >= 0 "inner_convergence must not be negative"
     @assert 0 <= heuristic3_threshhold <= 1 "heuristic3_threshhold must be between 0 and 1"
 end
 
